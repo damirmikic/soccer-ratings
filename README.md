@@ -80,7 +80,7 @@ Recommended production setup:
 
 - Render for the web app
 - Supabase for Postgres
-- scheduled imports via Render Cron or GitHub Actions later
+- nightly refresh via Supabase `pg_cron` plus the in-app scheduler (see "Scheduled data refresh")
 
 This repo now includes:
 
@@ -112,8 +112,10 @@ POST-only and require an admin token. Set `ADMIN_TOKEN` in the
 environment (or `.env` locally); if it is unset these endpoints are
 disabled, so a fresh deployment is closed by default.
 
-Supply the token as an `X-Admin-Token` header, an `admin_token` query
-parameter, or by logging in at `/admin` (see below). Generate one with:
+Supply the token as an `X-Admin-Token` header, an `admin_token` form
+field, or by logging in at `/admin` (see below). It is deliberately
+**not** accepted as a query parameter, because URLs end up in access
+logs, browser history and `Referer` headers. Generate one with:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
@@ -124,15 +126,32 @@ The app also applies per-IP rate limits (120 requests/min in general,
 including a Content-Security-Policy, and serves a `robots.txt` that
 keeps crawlers away from `/fragments/`, `/api/`, and `/admin`.
 
+Rate limits are keyed by client IP. The leftmost `X-Forwarded-For` entry
+is whatever the client sent, so it is not trusted. By default the
+rightmost entry is used (the address the platform's proxy saw). Two env
+vars adjust this:
+
+- `CLIENT_IP_HEADER`: use a header the edge proxy overwrites instead,
+  e.g. `cf-connecting-ip` behind Cloudflare.
+- `TRUSTED_PROXY_HOPS` (default `1`): how many proxies from the right of
+  `X-Forwarded-For` to skip past.
+
+If every request appears to come from the same IP in production (all
+users sharing one rate-limit bucket), raise `TRUSTED_PROXY_HOPS` or set
+`CLIENT_IP_HEADER`.
+
 ### `/admin`
 
 Data import and cache-building tools ("Import Country to DB", "Build
 Local Cache", "Import To DB") live on their own `/admin` page instead of
 the public dashboard. `/admin` shows a token login form; on success it
 sets an `httponly`, `secure`, `samesite=strict` session cookie (12h
-`max_age`) so the admin buttons don't need the token resubmitted per
+`max_age`). The cookie holds a signed expiry
+(`<expiry>.<HMAC-SHA256(ADMIN_TOKEN, expiry)>`), never the token itself,
+so a leaked cookie stops working after 12 hours and rotating
+`ADMIN_TOKEN` logs out every session. The cookie exists so the admin buttons don't need the token resubmitted per
 click — `require_admin` accepts this cookie as just another valid
-credential source alongside the header/query/form token, so scripted
+credential source alongside the header/form token, so scripted
 API callers are unaffected. "Log out" (`POST /admin/logout`) clears the
 cookie. There's no separate admin account system — like `ADMIN_TOKEN`
 itself, this is a single shared secret, appropriate for a one-operator
@@ -175,36 +194,66 @@ python3 app.py import-country-history --country-url /England/
 
 ## Scheduled data refresh
 
-`.github/workflows/refresh-data.yml` runs nightly (03:00 UTC, plus a
-manual "Run workflow" button) and:
+The nightly refresh does two things (`db.run_nightly_refresh`, also
+available as `python3 app.py nightly-refresh`):
 
-1. `python3 app.py import-country-rankings` — refreshes the full country
-   list. Cheap, always safe to run for everyone.
-2. `python3 app.py refresh-known-history` — re-imports history only for
-   countries that **already have at least one league in Postgres**
-   (`db.list_countries_with_imported_leagues`, a DB-only query — it
-   never crawls the source site just to figure out what to refresh).
-   This means the nightly job automatically covers whatever you've
-   imported via `/admin` or the CLI, with nothing to edit in the
-   workflow file as you add more countries. It deliberately does **not**
-   use `import-all-history`, which crawls every country in the world
-   and would be a long, heavy, and rude crawl of soccer-rating.com to
-   run nightly.
+1. `import-country-rankings` — refreshes the full country list.
+2. `refresh-known-history` — re-imports history only for countries that
+   **already have at least one league in Postgres**
+   (`db.list_countries_with_imported_leagues`, a DB-only query). It
+   deliberately does **not** use `import-all-history`, which would crawl
+   every country on soccer-rating.com nightly.
 
-This runs on GitHub's infrastructure and connects to Supabase directly
-(bypassing Render entirely), so it keeps working even during a Render
-outage, and it's free on GitHub's standard runners.
+It no longer depends on GitHub Actions. Two independent triggers feed
+the same entry point:
 
-**One-time setup:** add `DIRECT_DATABASE_URL` as a repository secret
-(Settings → Secrets and variables → Actions → New repository secret),
-using the same value as the one configured on Render. Without this
-secret the workflow will fail at the first import step with a
-"DIRECT_DATABASE_URL or DATABASE_URL is not set" error.
+- **`POST /api/refresh`** (admin token in an `X-Admin-Token` header).
+  Starts the refresh as a background job and returns `202` right away,
+  or `200` with `"status": "skipped"` / `"already_running"`. Add
+  `?force=1` to ignore the minimum interval. `GET /api/refresh/status`
+  shows the last run (start/finish times, outcome, summary, error) and
+  the current job's progress.
+- **In-app scheduler** (`soccer_ratings/scheduler.py`). A background
+  thread started with the web app that checks hourly and starts a
+  refresh if the last one is older than `REFRESH_MIN_INTERVAL_HOURS`.
+  This keeps data fresh even if the external cron is never set up or
+  misfires. The Render Starter plan never sleeps, so the thread always
+  runs.
 
-With this in place, the web app almost always serves warm data from
-Postgres — the "Ratings updated Xh ago" freshness banner should
-typically read under 24h — and first visitors after a Render redeploy
-no longer pay the on-demand scrape cost.
+Both go through `db.claim_scheduled_run`: one conditional upsert on the
+`scheduled_runs` table that marks the task as running only if it isn't
+already running and the last run started long enough ago. Overlapping
+triggers (external cron + in-app scheduler, a restart, a second
+instance) can't start the refresh twice. A run stuck in `running` for
+over 6 hours (its process died) can be claimed again. A row lock is used
+rather than `pg_advisory_lock` because session-level advisory locks don't
+work through Supabase's transaction pooler. Each run is recorded as
+`success`, `partial` (finished, but some countries failed) or `error`.
+
+### External trigger: Supabase pg_cron (recommended)
+
+`supabase/nightly_refresh_cron.sql` sets up a free daily `pg_cron` job
+in your Supabase project that calls `/api/refresh` through `pg_net`.
+The app URL and admin token are stored in Supabase Vault. Fill in the
+two placeholders and run the file once in the Supabase SQL editor. Any
+other HTTP cron service works the same way: `POST
+https://YOUR-APP/api/refresh` with an `X-Admin-Token` header.
+
+### Configuration
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `REFRESH_SCHEDULER` | `on` | `off` disables the in-app scheduler thread (the endpoint still works). |
+| `REFRESH_SCHEDULER_CHECK_MINUTES` | `60` | How often the in-app scheduler checks. |
+| `REFRESH_MIN_INTERVAL_HOURS` | `20` | A non-forced refresh is skipped if the last one started more recently than this. |
+
+The refresh writes through `DIRECT_DATABASE_URL` (falling back to
+`DATABASE_URL`), the same as the CLI imports. When it finishes, the
+app's in-memory country, ratings and sitemap caches are cleared so new
+data shows up immediately.
+
+`.github/workflows/refresh-data.yml` is still there for manual runs if
+Actions is available on the account, but nothing depends on it.
 
 ## Shareable URLs
 
