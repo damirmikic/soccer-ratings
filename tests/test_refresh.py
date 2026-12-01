@@ -132,11 +132,7 @@ class SchedulerTests(unittest.TestCase):
     def test_enabled_flag(self) -> None:
         with mock.patch.dict(os.environ, {"REFRESH_SCHEDULER": "off"}):
             self.assertFalse(scheduler_enabled())
-        with mock.patch.dict(os.environ, {"REFRESH_SCHEDULER": "", "VERCEL": ""}):
-            self.assertTrue(scheduler_enabled())
-        with mock.patch.dict(os.environ, {"REFRESH_SCHEDULER": "", "VERCEL": "1"}):
-            self.assertFalse(scheduler_enabled())
-        with mock.patch.dict(os.environ, {"REFRESH_SCHEDULER": "on", "VERCEL": "1"}):
+        with mock.patch.dict(os.environ, {"REFRESH_SCHEDULER": ""}):
             self.assertTrue(scheduler_enabled())
 
 

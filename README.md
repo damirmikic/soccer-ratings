@@ -88,10 +88,6 @@ This repo now includes:
 - `render.yaml` for Render deployment
 - `/health` healthcheck endpoint
 
-A `pyproject.toml` with `[tool.vercel] entrypoint = "soccer_ratings.webapp:app"`
-is also included so the same app can be deployed to Vercel. Its
-dependency list mirrors `requirements.txt`; keep the two in sync.
-
 Render start command:
 
 ```bash
@@ -247,7 +243,7 @@ https://YOUR-APP/api/refresh` with an `X-Admin-Token` header.
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `REFRESH_SCHEDULER` | `on` (`off` on Vercel) | `off` disables the in-app scheduler thread (the endpoint still works). Defaults to off when the `VERCEL` env var is present, since serverless instances are frozen between requests. |
+| `REFRESH_SCHEDULER` | `on` | `off` disables the in-app scheduler thread (the endpoint still works). |
 | `REFRESH_SCHEDULER_CHECK_MINUTES` | `60` | How often the in-app scheduler checks. |
 | `REFRESH_MIN_INTERVAL_HOURS` | `20` | A non-forced refresh is skipped if the last one started more recently than this. |
 

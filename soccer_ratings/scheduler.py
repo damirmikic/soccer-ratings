@@ -33,14 +33,7 @@ def _env_float(name: str, default: float) -> float:
 
 
 def scheduler_enabled() -> bool:
-    """On by default, except on Vercel: serverless instances are frozen
-    between requests and recycled, so a long-lived thread there would
-    neither fire reliably nor finish a multi-minute refresh. Set
-    REFRESH_SCHEDULER=on explicitly to override."""
-    value = os.environ.get(SCHEDULER_ENV, "").strip().lower()
-    if value:
-        return value not in {"0", "off", "false", "no"}
-    return not os.environ.get("VERCEL")
+    return os.environ.get(SCHEDULER_ENV, "on").strip().lower() not in {"0", "off", "false", "no"}
 
 
 class RefreshScheduler:
