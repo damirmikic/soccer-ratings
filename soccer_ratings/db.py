@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import os
 from collections.abc import Callable
@@ -456,7 +457,11 @@ def list_countries_with_imported_leagues(database_url: str | None = None) -> lis
     return [{"country_path": row[0], "country": row[1]} for row in rows]
 
 
-def refresh_known_history(database_url: str | None = None) -> dict:
+def refresh_known_history(
+    database_url: str | None = None,
+    *,
+    on_progress: Callable[[int, int, str], None] | None = None,
+) -> dict:
     """Re-import history for every country already imported into Postgres.
 
     Meant for a scheduled/nightly job: unlike import_all_history (which
@@ -472,8 +477,11 @@ def refresh_known_history(database_url: str | None = None) -> dict:
     total_deduped_match_count = 0
     failures: list[dict] = []
 
-    for country in countries:
+    total_countries = len(countries)
+    for index, country in enumerate(countries, start=1):
         country_path = country["country_path"]
+        if on_progress:
+            on_progress(index, total_countries, f"History: {country.get('country') or country_path}")
         try:
             result = import_country_history(country_path, database_url)
             results.append(result)
@@ -498,6 +506,120 @@ def refresh_known_history(database_url: str | None = None) -> dict:
         "failures": failures,
         "countries": results,
     }
+
+
+NIGHTLY_REFRESH_TASK = "nightly_refresh"
+
+
+def run_nightly_refresh(
+    database_url: str | None = None,
+    *,
+    on_progress: Callable[[int, int, str], None] | None = None,
+) -> dict:
+    """The full scheduled refresh: country rankings, then history for every
+    country that already has imported leagues. Shared by the CLI, the
+    /api/refresh endpoint and the in-app scheduler."""
+    if on_progress:
+        on_progress(0, 0, "Refreshing country rankings")
+    rankings = import_country_rankings(database_url)
+    history = refresh_known_history(database_url, on_progress=on_progress)
+    return {"rankings": rankings, "history": history}
+
+
+def claim_scheduled_run(
+    name: str,
+    *,
+    min_interval_seconds: float,
+    stale_after_seconds: float,
+    trigger: str,
+    database_url: str | None = None,
+) -> bool:
+    """Atomically mark `name` as running, if allowed. Returns True when this
+    caller won the claim and should do the work.
+
+    Refused when the task is already running (unless that run started more
+    than stale_after_seconds ago — i.e. its process died mid-run), or when
+    the last run started less than min_interval_seconds ago. The check and
+    the write are one statement, so concurrent callers can't both win.
+    """
+    with db_cursor(database_url) as (conn, cur):
+        cur.execute(
+            """
+            INSERT INTO scheduled_runs (name, status, last_started_at, trigger)
+            VALUES (%(name)s, 'running', NOW(), %(trigger)s)
+            ON CONFLICT (name) DO UPDATE
+               SET status = 'running',
+                   last_started_at = NOW(),
+                   trigger = EXCLUDED.trigger,
+                   last_error = NULL
+             WHERE (scheduled_runs.status <> 'running'
+                    OR scheduled_runs.last_started_at IS NULL
+                    OR scheduled_runs.last_started_at < NOW() - make_interval(secs => %(stale)s))
+               AND (scheduled_runs.last_started_at IS NULL
+                    OR scheduled_runs.last_started_at < NOW() - make_interval(secs => %(min_interval)s))
+            RETURNING name
+            """,
+            {
+                "name": name,
+                "trigger": trigger,
+                "stale": float(stale_after_seconds),
+                "min_interval": float(min_interval_seconds),
+            },
+        )
+        claimed = cur.fetchone() is not None
+        conn.commit()
+    return claimed
+
+
+def finish_scheduled_run(
+    name: str,
+    *,
+    status: str,
+    result: dict | None = None,
+    error: str | None = None,
+    database_url: str | None = None,
+) -> None:
+    """Record the outcome of a claimed run. status is 'success', 'partial'
+    (finished but some countries failed) or 'error'."""
+    with db_cursor(database_url) as (conn, cur):
+        cur.execute(
+            """
+            UPDATE scheduled_runs
+               SET status = %s,
+                   last_finished_at = NOW(),
+                   last_success_at = CASE WHEN %s IN ('success', 'partial') THEN NOW() ELSE last_success_at END,
+                   last_result = %s::jsonb,
+                   last_error = %s
+             WHERE name = %s
+            """,
+            (status, status, json.dumps(result, default=str) if result is not None else None, error, name),
+        )
+        conn.commit()
+
+
+def get_scheduled_run(name: str, database_url: str | None = None) -> dict | None:
+    with db_cursor(database_url) as (_, cur):
+        cur.execute(
+            """
+            SELECT name, status, last_started_at, last_finished_at, last_success_at,
+                   trigger, last_result, last_error
+              FROM scheduled_runs
+             WHERE name = %s
+            """,
+            (name,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    keys = (
+        "name", "status", "last_started_at", "last_finished_at", "last_success_at",
+        "trigger", "last_result", "last_error",
+    )
+    record = dict(zip(keys, row))
+    for key in ("last_started_at", "last_finished_at", "last_success_at"):
+        if record[key] is not None:
+            record[key] = record[key].isoformat()
+    return record
 
 
 def list_all_imported_leagues(database_url: str | None = None) -> list[dict]:

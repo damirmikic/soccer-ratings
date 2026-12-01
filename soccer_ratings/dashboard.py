@@ -54,9 +54,19 @@ Disallow: /admin
 
 @asynccontextmanager
 async def lifespan(app):
-    from .db import init_pool, close_pool
+    from .db import close_pool, get_pool, init_pool
+    from .scheduler import RefreshScheduler, scheduler_enabled
+
     init_pool()
+    scheduler = None
+    # Only with a database: the scheduler's run claim lives in Postgres.
+    if scheduler_enabled() and get_pool() is not None:
+        scheduler = RefreshScheduler(app.state.services)
+        scheduler.start()
+    app.state.refresh_scheduler = scheduler
     yield
+    if scheduler is not None:
+        scheduler.stop()
     close_pool()
 
 

@@ -122,3 +122,34 @@ def calibration_sweep_status(request: Request, job_id: str = Query(...)) -> JSON
     if job is None:
         raise HTTPException(status_code=404, detail="Unknown job id")
     return JSONResponse(job)
+
+
+@router.post("/api/refresh", dependencies=[Depends(require_admin)])
+def refresh(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    force: int = Query(0),
+) -> JSONResponse:
+    """Nightly data refresh trigger, meant for an external cron (Supabase
+    pg_cron + pg_net, cron-job.org, ...). Returns immediately: 202 when a
+    refresh was started, 200 when it was skipped because one already ran
+    within REFRESH_MIN_INTERVAL_HOURS (pass force=1 to override) or is
+    still running."""
+    svc = _svc(request)
+    try:
+        outcome = svc.start_refresh_job(force=bool(force), trigger="api" + (" (forced)" if force else ""))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not start refresh: {exc}") from exc
+    job_id = outcome.get("job_id")
+    if outcome["status"] == "started" and job_id:
+        background_tasks.add_task(svc.run_refresh_job, job_id)
+        return JSONResponse({"status": "started", "job": svc.get_job(job_id)}, status_code=202)
+    return JSONResponse({**outcome, **svc.get_refresh_status()})
+
+
+@router.get("/api/refresh/status", dependencies=[Depends(require_admin)])
+def refresh_status(request: Request) -> JSONResponse:
+    try:
+        return JSONResponse(_svc(request).get_refresh_status())
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read refresh status: {exc}") from exc

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 
 
@@ -37,6 +38,13 @@ from .db import (
     run_calibration_sweep,
     load_sitemap_metadata,
 )
+from .db import (
+    NIGHTLY_REFRESH_TASK,
+    claim_scheduled_run,
+    finish_scheduled_run,
+    get_scheduled_run,
+    run_nightly_refresh,
+)
 from .jobs import JobManager
 
 logger = logging.getLogger(__name__)
@@ -48,6 +56,24 @@ _COUNTRIES_CACHE_TTL_SECONDS = 12 * 3600
 _LEAGUES_CACHE_TTL_SECONDS = 12 * 3600
 _RATINGS_CACHE_TTL_SECONDS = 6 * 3600
 _KNOWN_LEAGUES_CACHE_TTL_SECONDS = 6 * 3600
+
+# A scheduled (non-forced) refresh is skipped if the last one started less
+# than this long ago, so the in-app scheduler and an external cron can both
+# be enabled without running the refresh twice a day.
+_REFRESH_MIN_INTERVAL_ENV = "REFRESH_MIN_INTERVAL_HOURS"
+_REFRESH_MIN_INTERVAL_DEFAULT_HOURS = 20.0
+# A run still marked 'running' after this long is assumed dead (process
+# restarted mid-refresh) and may be claimed again.
+_REFRESH_STALE_AFTER_SECONDS = 6 * 3600
+
+
+def _refresh_min_interval_seconds() -> float:
+    try:
+        hours = float(os.environ.get(_REFRESH_MIN_INTERVAL_ENV, _REFRESH_MIN_INTERVAL_DEFAULT_HOURS))
+    except ValueError:
+        hours = _REFRESH_MIN_INTERVAL_DEFAULT_HOURS
+    return max(0.0, hours) * 3600
+
 
 _COUNTRIES_CACHE_KEY = "all"
 _KNOWN_LEAGUES_CACHE_KEY = "all"
@@ -62,6 +88,7 @@ class DashboardServices:
         self._jobs = JobManager()
         self._active_country_imports: dict[str, str] = {}
         self._active_calibration_sweep_job_id: str | None = None
+        self._active_refresh_job_id: str | None = None
 
     @property
     def pool(self):
@@ -406,6 +433,78 @@ class DashboardServices:
 
     def get_job(self, job_id: str) -> dict | None:
         return self._jobs.get(job_id)
+
+    def start_refresh_job(self, *, force: bool, trigger: str) -> dict:
+        """Try to start the nightly refresh (rankings + known-country history).
+
+        Returns {"status": "started" | "already_running" | "skipped",
+        "job_id": ...}. The claim lives in Postgres, so this is safe to call
+        from several triggers at once; only "started" means the caller must
+        now run run_refresh_job(job_id) (in a background task or thread).
+        force=True ignores the minimum interval but still never overlaps a
+        run that is in progress.
+        """
+        active = self._active_refresh_job_id
+        if active and self._jobs.is_running(active):
+            return {"status": "already_running", "job_id": active}
+
+        claimed = claim_scheduled_run(
+            NIGHTLY_REFRESH_TASK,
+            min_interval_seconds=0 if force else _refresh_min_interval_seconds(),
+            stale_after_seconds=_REFRESH_STALE_AFTER_SECONDS,
+            trigger=trigger,
+        )
+        if not claimed:
+            last_run = get_scheduled_run(NIGHTLY_REFRESH_TASK)
+            status = "already_running" if last_run and last_run.get("status") == "running" else "skipped"
+            return {"status": status, "job_id": None}
+
+        job_id = self._jobs.create(kind="refresh", label=trigger)
+        self._active_refresh_job_id = job_id
+        return {"status": "started", "job_id": job_id}
+
+    def run_refresh_job(self, job_id: str) -> None:
+        """Blocking worker body — schedule via BackgroundTasks or the
+        scheduler thread, never call directly from a request."""
+
+        def task(on_progress):
+            try:
+                result = run_nightly_refresh(on_progress=on_progress)
+            except Exception as exc:
+                logger.exception("Nightly refresh failed")
+                try:
+                    finish_scheduled_run(NIGHTLY_REFRESH_TASK, status="error", error=str(exc))
+                except Exception:
+                    logger.exception("Could not record nightly refresh failure")
+                raise
+            failures = int(result.get("history", {}).get("failure_count", 0))
+            status = "partial" if failures else "success"
+            if failures:
+                logger.warning("Nightly refresh finished with %d failed countries", failures)
+            # Keep the stored summary small: per-country details can be large.
+            summary = {
+                "rankings": result.get("rankings"),
+                "history": {k: v for k, v in result.get("history", {}).items() if k != "countries"},
+            }
+            finish_scheduled_run(NIGHTLY_REFRESH_TASK, status=status, result=summary)
+            self.invalidate_data_caches()
+            return summary
+
+        self._jobs.run(job_id, task)
+
+    def get_refresh_status(self) -> dict:
+        active = self._active_refresh_job_id
+        return {
+            "last_run": get_scheduled_run(NIGHTLY_REFRESH_TASK),
+            "active_job": self._jobs.get(active) if active else None,
+        }
+
+    def invalidate_data_caches(self) -> None:
+        """Drop cached DB-backed data so freshly imported rows show up
+        immediately rather than after the TTLs expire."""
+        self._countries_cache = TTLCache(_COUNTRIES_CACHE_TTL_SECONDS)
+        self._ratings_cache = TTLCache(_RATINGS_CACHE_TTL_SECONDS)
+        self._known_leagues_cache = TTLCache(_KNOWN_LEAGUES_CACHE_TTL_SECONDS)
 
     def get_weekly_rating_movers(self, limit: int = 10) -> dict:
         return get_weekly_rating_movers(limit=limit)

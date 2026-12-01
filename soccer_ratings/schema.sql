@@ -92,6 +92,22 @@ CREATE TABLE IF NOT EXISTS league_history_builds (
     built_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- One row per scheduled task (e.g. 'nightly_refresh'). Claiming a run is a
+-- single conditional upsert on this row, so overlapping triggers (the
+-- in-app scheduler, an external cron, a second instance) can't start the
+-- same task twice. Works through Supabase's transaction pooler, unlike
+-- session-level advisory locks.
+CREATE TABLE IF NOT EXISTS scheduled_runs (
+    name TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    last_started_at TIMESTAMPTZ,
+    last_finished_at TIMESTAMPTZ,
+    last_success_at TIMESTAMPTZ,
+    trigger TEXT,
+    last_result JSONB,
+    last_error TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_leagues_country_id ON leagues(country_id);
 CREATE INDEX IF NOT EXISTS idx_teams_country_id ON teams(country_id);
 CREATE INDEX IF NOT EXISTS idx_rating_snapshots_scope_mode ON rating_snapshots(scope, mode);

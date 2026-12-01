@@ -33,6 +33,7 @@ from soccer_ratings.db import (
     matches_to_csv,
     merge_duplicate_teams,
     refresh_known_history,
+    run_nightly_refresh,
     update_league_tuning_parameters,
 )
 from soccer_ratings.dashboard import DashboardBindError, run_dashboard
@@ -187,6 +188,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     refresh_known_history_parser.add_argument(
+        "--database-url",
+        help="Optional Postgres connection URL. Defaults to DIRECT_DATABASE_URL, then DATABASE_URL.",
+    )
+
+    nightly_refresh_parser = subparsers.add_parser(
+        "nightly-refresh",
+        help=(
+            "Run the full scheduled refresh: import-country-rankings followed by "
+            "refresh-known-history. Same work as POST /api/refresh, run inline."
+        ),
+    )
+    nightly_refresh_parser.add_argument(
         "--database-url",
         help="Optional Postgres connection URL. Defaults to DIRECT_DATABASE_URL, then DATABASE_URL.",
     )
@@ -413,6 +426,8 @@ def main() -> int:
         payload = import_all_history(args.database_url)
     elif args.command == "refresh-known-history":
         payload = refresh_known_history(args.database_url)
+    elif args.command == "nightly-refresh":
+        payload = run_nightly_refresh(args.database_url)
     elif args.command in {"export-history", "export-matches", "export-db-matches"}:
         if args.league_url:
             matches = load_league_history_matches(args.league_url, args.database_url)
