@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "targets": {
+    "/{country}/{league}/{matchup}": {
+      "targetKind": "existing-ui",
+      "projectId": "77f5abe3-6ba5-43bf-ae92-80c640f75589",
+      "baselineDraftId": "75c37305-58ef-4793-a734-c585a01f08f0",
+      "activeDraftId": "75c37305-58ef-4793-a734-c585a01f08f0",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "6378fca5-f1c0-4127-92d9-d8c616140d58",
+        "brand-ratings1x2-logo.svg"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "brand-ratings1x2-logo.svg",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/77f5abe3-6ba5-43bf-ae92-80c640f75589/brand-assets/brand-ratings1x2-logo.svg/ratings1x2-logo.svg",
+          "sourcePath": "soccer_ratings/templates/index.html"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        "soccer_ratings/templates/index.html",
+        "soccer_ratings/templates/fragments/breadcrumbs.html",
+        "soccer_ratings/templates/fragments/league_content.html",
+        "soccer_ratings/templates/fragments/comparison.html",
+        "soccer_ratings/static/style.css:1:511",
+        "soccer_ratings/static/style.css:656:720",
+        "soccer_ratings/static/style.css:740:778",
+        "soccer_ratings/static/style.css:797:818",
+        "soccer_ratings/static/style.css:868:931",
+        "soccer_ratings/static/style.css:1006:1325"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "8056a373dcd22f09d98cc0557be76e157c4da8771dd008cae3f5af5cb9d7bb81",
+        "soccer_ratings/templates/index.html": "ca305562c323097204f78c8a59adb634d469ced790ac2ff2b5a7e193f6d3fa48",
+        "soccer_ratings/templates/fragments/breadcrumbs.html": "8379d5aa127b23b66a5f41682d59f034d1f89be48422808124df5f65ada8f8a0",
+        "soccer_ratings/templates/fragments/league_content.html": "4d176a371a2ec938be52ac25bf39488588366c0b0457748802b9ae051f654e90",
+        "soccer_ratings/templates/fragments/comparison.html": "fd00352bf270563118ec0cf42c82988eb2f3762279e3159f7d16f1ef95fea4dd",
+        "soccer_ratings/static/style.css": "3c2c89c21087dfce1dfdca144f68b7e7ef91a31521ae9f3a9d8ffea354431bbf"
+      },
+      "components": [],
+      "drafts": {
+        "75c37305-58ef-4793-a734-c585a01f08f0": {
+          "title": "Current \u2014 League + matchup (baseline reproduction)",
+          "visualDirection": "current light style",
+          "currentVersion": 1
+        },
+        "341af119-d3d5-4bd0-b986-75f1170e2eb3": {
+          "title": "Variation A \u2014 Matchup-first price board",
+          "visualDirection": "current light style; matchup hero, market cards",
+          "parentDraftId": "75c37305-58ef-4793-a734-c585a01f08f0",
+          "currentVersion": 1
+        },
+        "83ff1552-d625-49c4-b99b-43c1011a9bb8": {
+          "title": "Variation B \u2014 Analyst workspace",
+          "visualDirection": "current light style; sidebar, dense odds table, combined ratings table",
+          "parentDraftId": "75c37305-58ef-4793-a734-c585a01f08f0",
+          "currentVersion": 1
+        }
+      },
+      "model": "gemini-3.1-pro",
+      "device": "desktop",
+      "updatedAt": "2026-12-01T14:29:24.503082+00:00"
+    }
+  }
+}
