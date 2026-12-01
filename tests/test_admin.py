@@ -171,8 +171,8 @@ class PublicUIHasNoAdminControlsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("Build Local Cache", response.text)
         self.assertNotIn("Import To DB", response.text)
-        # Read-only status line should remain.
-        self.assertIn("history-cache-meta", response.text)
+        # Read-only league facts (no import buttons) live in the sidebar.
+        self.assertIn("League facts", response.text)
 
     def test_robots_txt_disallows_admin(self) -> None:
         response = self.client.get("/robots.txt")

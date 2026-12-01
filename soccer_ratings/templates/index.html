@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=3">
   <script src="https://unpkg.com/htmx.org@2.0.3" integrity="sha384-0895/pl2MU10Hqc6jd4RvrthNlDiE9U1tWmX7WRESftEDRosgxNsQG/Ze9YMRzHq" crossorigin="anonymous"></script>
   <style>
     .htmx-indicator { display: none; }
@@ -119,140 +119,117 @@
       JavaScript is disabled. ratings1x2 requires JavaScript for fully interactive comparison and backtesting, but all league ratings tables, statistics, and history updates are fully rendered below for search engines and offline viewing.
     </div>
   </noscript>
-  <main class="shell">
-    <header class="brand-header">
-      <div class="brand-logo-container">
-        <div class="brand-logo-row">
-          <!-- Custom 1X2 Bar Chart SVG Icon -->
-          <svg class="brand-chart-icon" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="4" y="16" width="6" height="12" rx="1.5" fill="url(#grad-1)"/>
-            <rect x="13" y="6" width="6" height="22" rx="1.5" fill="url(#grad-x)"/>
-            <rect x="22" y="11" width="6" height="17" rx="1.5" fill="url(#grad-2)"/>
-            <defs>
-              <linearGradient id="grad-1" x1="4" y1="16" x2="10" y2="28" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ef233c" />
-                <stop offset="100%" stop-color="#d90429" />
-              </linearGradient>
-              <linearGradient id="grad-x" x1="13" y1="6" x2="19" y2="28" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#94a3b8" />
-                <stop offset="100%" stop-color="#475569" />
-              </linearGradient>
-              <linearGradient id="grad-2" x1="22" y1="11" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#0ea5e9" />
-                <stop offset="100%" stop-color="#0284c7" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <span class="brand-wordmark">ratings1x2</span>
-        </div>
-        <span class="brand-tagline">soccer match ratings</span>
-      </div>
-    </header>
-
-    {% include "fragments/breadcrumbs.html" %}
-
-    <section class="hero">
-      <div class="hero-main">
-        <div>
-          <h1>Home and away ratings by league.</h1>
-          <p class="subtitle">
-            Choose a country and league, then compare venue splits side by side.
-          </p>
-        </div>
-        <div class="metric-strip">
-          <div class="metric">
-            <span class="metric-label">Continents</span>
-            <span class="metric-value">{{ continents | length }}</span>
+  <div class="shell app-layout">
+    <aside class="sidebar">
+      <header class="brand-header">
+        <div class="brand-logo-container">
+          <div class="brand-logo-row">
+            <!-- Custom 1X2 Bar Chart SVG Icon -->
+            <svg class="brand-chart-icon" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="4" y="16" width="6" height="12" rx="1.5" fill="url(#grad-1)"/>
+              <rect x="13" y="6" width="6" height="22" rx="1.5" fill="url(#grad-x)"/>
+              <rect x="22" y="11" width="6" height="17" rx="1.5" fill="url(#grad-2)"/>
+              <defs>
+                <linearGradient id="grad-1" x1="4" y1="16" x2="10" y2="28" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ef233c" />
+                  <stop offset="100%" stop-color="#d90429" />
+                </linearGradient>
+                <linearGradient id="grad-x" x1="13" y1="6" x2="19" y2="28" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#94a3b8" />
+                  <stop offset="100%" stop-color="#475569" />
+                </linearGradient>
+                <linearGradient id="grad-2" x1="22" y1="11" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="100%" stop-color="#0284c7" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <span class="brand-wordmark">ratings1x2</span>
           </div>
-          <div class="metric">
-            <span class="metric-label">Countries</span>
-            <span class="metric-value">{{ total_countries }}</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Status</span>
-            <span class="metric-value" id="status-metric">{% if league_url %}Live{% else %}Ready{% endif %}</span>
+          <span class="brand-tagline">soccer match ratings</span>
+        </div>
+      </header>
+
+      <section class="controls sidebar-section" aria-label="Choose a league">
+        <!-- Continent filter: reloads country options via HTMX -->
+        <div class="control">
+          <label for="continent">Continent</label>
+          <select id="continent" name="continent"
+            hx-get="/fragments/country-options"
+            hx-trigger="change"
+            hx-target="#country"
+            hx-swap="innerHTML"
+            hx-on:htmx:after-swap="resetLeagueContent()">
+            <option value="">All Continents</option>
+            {% for continent in continents %}
+            <option value="{{ continent }}"{% if continent == selected_continent %} selected{% endif %}>{{ continent }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Country select: populated server-side on load, updated via HTMX on continent change -->
+        <div class="control">
+          <label for="country">Country</label>
+          <select id="country" name="country_url"
+            hx-get="/fragments/league-options"
+            hx-trigger="change"
+            hx-target="#league"
+            hx-swap="innerHTML"
+            hx-on:htmx:after-swap="resetLeagueContent()">
+            {% include "fragments/country_options.html" %}
+          </select>
+        </div>
+
+        <!-- League select: populated by HTMX when country changes, triggers full league content load -->
+        <div class="control">
+          <label for="league">League</label>
+          <select id="league" name="league_url"
+            hx-get="/fragments/league-content"
+            hx-trigger="change"
+            hx-include="#country"
+            hx-target="#league-content"
+            hx-swap="innerHTML"
+            hx-indicator="#league-content">
+            {% if leagues %}
+            {% include "fragments/league_options.html" %}
+            {% else %}
+            <option value="">Select a country first</option>
+            {% endif %}
+          </select>
+        </div>
+      </section>
+
+      <!-- League-specific controls: swapped out-of-band with #league-content -->
+      <div id="league-sidebar">
+        {% if league_url %}{% include "fragments/league_sidebar.html" %}{% endif %}
+      </div>
+    </aside>
+
+    <main class="workspace">
+      {% include "fragments/breadcrumbs.html" %}
+
+      <!-- League content: server-rendered when a shareable link selects a league, otherwise replaced by HTMX -->
+      <div id="league-content">
+        {% if league_url %}
+        {% include "fragments/league_content.html" %}
+        {% else %}
+        <div id="league-loading">Loading league data&hellip;</div>
+        <div class="welcome">
+          <span class="eyebrow">Soccer match ratings</span>
+          <h1>Fair odds from home and away team ratings.</h1>
+          <p class="subtitle">Pick a continent, country and league in the sidebar. Then choose two teams to price every market: 1X2, double chance, draw no bet, goals, both teams to score and Asian handicap.</p>
+          <div class="welcome-links">
+            <a class="welcome-link" href="/england/premier-league"><strong>Premier League</strong><span>England</span></a>
+            <a class="welcome-link" href="/spain/la-liga"><strong>La Liga</strong><span>Spain</span></a>
+            <a class="welcome-link" href="/germany/bundesliga"><strong>Bundesliga</strong><span>Germany</span></a>
+            <a class="welcome-link" href="/italy/serie-a"><strong>Serie A</strong><span>Italy</span></a>
+            <a class="welcome-link" href="/france/ligue-1"><strong>Ligue 1</strong><span>France</span></a>
           </div>
         </div>
+        {% endif %}
       </div>
-      <aside class="hero-card">
-        <strong>Quick View</strong>
-        <p>
-          Compare club strength at home versus away without leaving the dashboard.
-        </p>
-      </aside>
-    </section>
-
-    <section class="controls">
-      <!-- Continent filter: reloads country options via HTMX -->
-      <div class="control">
-        <label for="continent">Continent</label>
-        <select id="continent" name="continent"
-          hx-get="/fragments/country-options"
-          hx-trigger="change"
-          hx-target="#country"
-          hx-swap="innerHTML"
-          hx-on:htmx:after-swap="resetLeagueContent()">
-          <option value="">All Continents</option>
-          {% for continent in continents %}
-          <option value="{{ continent }}"{% if continent == selected_continent %} selected{% endif %}>{{ continent }}</option>
-          {% endfor %}
-        </select>
-      </div>
-
-      <!-- Country select: populated server-side on load, updated via HTMX on continent change -->
-      <div class="control">
-        <label for="country">Country</label>
-        <select id="country" name="country_url"
-          hx-get="/fragments/league-options"
-          hx-trigger="change"
-          hx-target="#league"
-          hx-swap="innerHTML"
-          hx-on:htmx:after-swap="resetLeagueContent()">
-          {% include "fragments/country_options.html" %}
-        </select>
-      </div>
-
-      <!-- League select: populated by HTMX when country changes, triggers full league content load -->
-      <div class="control">
-        <label for="league">League</label>
-        <select id="league" name="league_url"
-          hx-get="/fragments/league-content"
-          hx-trigger="change"
-          hx-include="#country"
-          hx-target="#league-content"
-          hx-swap="innerHTML"
-          hx-indicator="#league-content">
-          {% if leagues %}
-          {% include "fragments/league_options.html" %}
-          {% else %}
-          <option value="">Select a country first</option>
-          {% endif %}
-        </select>
-      </div>
-    </section>
-
-    <!-- League content: server-rendered when a shareable link selects a league, otherwise replaced by HTMX -->
-    <div id="league-content">
-      {% if league_url %}
-      {% include "fragments/league_content.html" %}
-      {% else %}
-      <div id="league-loading">Loading league data&hellip;</div>
-      <div class="history-cache" style="opacity:0.3;">
-        <div class="history-cache-meta">Select a league to view history status.</div>
-        <div class="history-cache-meta"></div>
-      </div>
-      <div class="league-stats" style="opacity:0.3;">
-        <div class="league-stat"><strong>Matches</strong><span>-</span></div>
-        <div class="league-stat"><strong>Avg Goals</strong><span>-</span></div>
-        <div class="league-stat"><strong>Avg Home</strong><span>-</span></div>
-        <div class="league-stat"><strong>Avg Away</strong><span>-</span></div>
-        <div class="league-stat"><strong>Home Win %</strong><span>-</span></div>
-        <div class="league-stat"><strong>Draw %</strong><span>-</span></div>
-        <div class="league-stat"><strong>Away Win %</strong><span>-</span></div>
-      </div>
-      {% endif %}
-    </div>
-  </main>
+    </main>
+  </div>
 
   <footer class="app-footer">
     <div class="footer-grid">
@@ -288,20 +265,14 @@
     </div>
   </footer>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
   <script>
     function resetLeagueContent() {
-      const el = document.getElementById("league-content");
-      if (el) el.innerHTML = "";
-      document.getElementById("status-metric").textContent = "Ready";
+      const content = document.getElementById("league-content");
+      if (content) content.innerHTML = "";
+      const sidebar = document.getElementById("league-sidebar");
+      if (sidebar) sidebar.innerHTML = "";
     }
-
-    document.getElementById("league").addEventListener("htmx:beforeRequest", function () {
-      document.getElementById("status-metric").textContent = "Loading…";
-    });
-    document.getElementById("league").addEventListener("htmx:afterSettle", function () {
-      document.getElementById("status-metric").textContent = "Live";
-    });
 
     // Surface auth / rate-limit / server errors instead of failing silently.
     document.body.addEventListener("htmx:responseError", function (e) {

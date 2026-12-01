@@ -78,7 +78,17 @@ class IndexSharedLinkRenderTests(unittest.TestCase):
         self.assertIn('value="Chelsea" selected', response.text)
         self.assertIn('value="2.0"', response.text)
         self.assertIn("match-card", response.text)
-        self.assertIn("odds-pill", response.text)
+        self.assertIn("odds-table", response.text)
+        self.assertIn("result-bar", response.text)
+        # Every market group is labelled exactly once (one market cell per
+        # group, plus one heading row that only shows on phones).
+        for group in ("Match result", "Double chance", "Draw no bet", "Total goals",
+                      "Both teams to score", "Asian handicap"):
+            self.assertEqual(response.text.count(f'class="odds-market">{group}'), 1, group)
+            self.assertEqual(response.text.count(f'scope="rowgroup">{group}</th></tr>'), 1, group)
+        # Teams are picked in the sidebar, preselected from the link.
+        sidebar = response.text[response.text.index('id="league-sidebar"'):response.text.index('<main class="workspace">')]
+        self.assertIn('value="Arsenal" selected', sidebar)
 
     def test_unresolvable_league_falls_back_gracefully(self) -> None:
         response = self.client.get("/?country=/England/&league=/Nowhere/Fake-League/", follow_redirects=False)

@@ -1,0 +1,77 @@
+{# League-specific sidebar controls. Rendered inline by index.html on a full
+   page load, and swapped into #league-sidebar out-of-band (see
+   league_content_swap.html) when the league changes via HTMX. #}
+{% set country_url = country_url | default("") %}
+{% set selected_home = selected_home | default("") %}
+{% set selected_away = selected_away | default("") %}
+{% set margin_percent = margin_percent | default(0.0) %}
+
+<section class="sidebar-section" id="comparison-form" aria-label="Single match">
+  <h2 class="sidebar-heading">Single match</h2>
+  <input type="hidden" name="league_url" value="{{ league_url }}">
+  <input type="hidden" name="country_url" value="{{ country_url }}">
+  <div class="control">
+    <label for="home-team">Home team</label>
+    <select id="home-team" name="home_team"
+      hx-get="/fragments/compare"
+      hx-trigger="change"
+      hx-target="#comparison-result"
+      hx-include="#comparison-form"
+      hx-indicator="#compare-spinner">
+      <option value="">Choose home team</option>
+      {% for t in home %}
+      <option value="{{ t.team }}"{% if t.team == selected_home %} selected{% endif %}>{{ t.team }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="control">
+    <label for="away-team">Away team</label>
+    <select id="away-team" name="away_team"
+      hx-get="/fragments/compare"
+      hx-trigger="change"
+      hx-target="#comparison-result"
+      hx-include="#comparison-form"
+      hx-indicator="#compare-spinner">
+      <option value="">Choose away team</option>
+      {% for t in away %}
+      <option value="{{ t.team }}"{% if t.team == selected_away %} selected{% endif %}>{{ t.team }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="control">
+    <label for="margin">Margin %</label>
+    <input id="margin" name="margin" type="number" min="0" step="0.1" value="{{ margin_percent }}"
+      hx-get="/fragments/compare"
+      hx-trigger="change delay:400ms"
+      hx-target="#comparison-result"
+      hx-include="#comparison-form"
+      hx-indicator="#compare-spinner">
+  </div>
+  <span id="compare-spinner" class="htmx-indicator market-meta">Calculating&hellip;</span>
+</section>
+
+<section class="sidebar-section" aria-label="League facts">
+  <h2 class="sidebar-heading">League facts</h2>
+  {% if league_stats %}
+  <dl class="facts-list">
+    <div><dt>Matches</dt><dd>{{ league_stats.matches }}</dd></div>
+    <div><dt>Avg goals</dt><dd>{{ "%.2f"|format(league_stats.avg_goals) }}</dd></div>
+    <div><dt>Avg home / away</dt><dd>{{ "%.2f"|format(league_stats.avg_home_goals) }} / {{ "%.2f"|format(league_stats.avg_away_goals) }}</dd></div>
+    <div><dt>Home win</dt><dd class="is-home">{{ "%.1f"|format(league_stats.home_win_pct) }}%</dd></div>
+    <div><dt>Draw</dt><dd class="is-draw">{{ "%.1f"|format(league_stats.draw_pct) }}%</dd></div>
+    <div><dt>Away win</dt><dd class="is-away">{{ "%.1f"|format(league_stats.away_win_pct) }}%</dd></div>
+  </dl>
+  {% else %}
+  <p class="sidebar-note">No match history imported yet, so prices use the rating-only model.</p>
+  {% endif %}
+  {% if history_status and history_status.cached %}
+  <p class="sidebar-note">Cached history: {{ history_status.deduped_match_count }} matches from {{ history_status.team_count }} teams.</p>
+  {% endif %}
+</section>
+
+<section class="sidebar-section" aria-label="Filter teams">
+  <div class="control">
+    <label for="team-filter">Filter teams</label>
+    <input type="search" id="team-filter" placeholder="Type a team name&hellip;" autocomplete="off">
+  </div>
+</section>

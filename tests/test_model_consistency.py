@@ -121,6 +121,22 @@ class LivePricingConsistencyTests(unittest.TestCase):
         for key in ("total_goals_probabilities", "btts_probabilities", "ah_10_probabilities", "ah_15_probabilities"):
             self.assertAlmostEqual(sum(self.result[key].values()), 1.0, places=3, msg=key)
 
+    def test_double_chance_prices_come_from_1x2(self) -> None:
+        p = self.result["probabilities"]
+        self.assertAlmostEqual(self.result["dc_probabilities"]["1X"], p["home"] + p["draw"], places=3)
+        for key, prob in self.result["dc_probabilities"].items():
+            self.assertGreater(self.result["dc_odds"][key], 1.0, key)
+            self.assertAlmostEqual(self.result["dc_odds"][key], round(1 / prob, 2), places=2)
+
+    def test_double_chance_margin_odds_shorter_than_fair(self) -> None:
+        priced = compare_teams_from_ratings(
+            RATINGS_HOME, RATINGS_AWAY, "Alpha", "Beta", margin_percent=5.0,
+            historical_matches=self.history, tuning_params=self.params,
+        )
+        for key in ("1X", "X2", "12"):
+            self.assertGreater(priced["market_dc_odds"][key], 1.0)
+            self.assertLess(priced["market_dc_odds"][key], priced["dc_odds"][key])
+
     def test_expected_goals_match_reported_grid(self) -> None:
         markets = build_consistent_markets(
             self.result["goal_model_expected_goals"]["home"],
