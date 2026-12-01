@@ -434,6 +434,25 @@ If no historical Postgres data is available for that league yet, the app falls b
 
 When you enter a margin in the dashboard, the displayed odds are adjusted with the Shin method.
 
+### One scoreline grid for every market
+
+The 1X2 price comes from `odds.live_outcome_probabilities`: ratings →
+Dixon-Coles score grid → temperature → league-history calibration. The
+backtest replays that same function, so it scores exactly what the
+dashboard shows.
+
+Every other market is read off a single scoreline grid
+(`odds.build_consistent_markets`). The grid starts from the goal model's
+expected goals (ratings blended with league and team scoring history),
+then each home-win, draw and away-win cell is scaled so the grid's 1X2
+equals the calibrated 1X2 exactly. Over/under, BTTS, double chance, DNB
+and every Asian-handicap line come from that one grid, so the markets
+can't contradict each other. For example, AH −0.5 home is always the
+1X2 home price, and extra draw probability lands on 0-0 and 1-1 the way
+the goal model expects, which moves the totals accordingly. Previously,
+1X2 and the goal markets were priced from two different expected-goal
+estimates, and AH −1/−1.5 mixed the two.
+
 Selecting a matchup on the Single Match tab also surfaces two panels
 below the odds, both built from `soccer_ratings/matchhistory.py` and the
 same `historical_matches` already loaded for that league — no extra
@@ -453,13 +472,24 @@ both the ratings and the bookmaker's closing 1X2 odds as they were at the
 time the match was played. The `Backtest` tab on a league page (and
 `soccer_ratings/backtest.py`) replays that history:
 
-- For each match, the plain ratings-only model (`calculate_match_probabilities`,
-  no historical calibration) is compared against the market's de-vigged
-  implied probabilities from the stored odds — deliberately skipping the
-  history-calibrated model used elsewhere in the dashboard, since
-  calibrating on the full league history and then backtesting against
-  that same history would leak future results into each prediction.
-- **Market-anchored calibration**: the raw model is blended toward the
+- For each match, the **live model** is the dashboard's own 1X2 pipeline
+  (ratings → temperature → league-history calibration). It is replayed
+  match by match, with the history context rebuilt only from matches
+  played on earlier dates, so no future result leaks into a prediction.
+  `soccer_ratings/walkforward.py` does this in O(n log n) (a Fenwick tree
+  over rating gaps), so a 3,000-match league backtests in about a second.
+- **Forecast scoreboard**: Brier, log-loss and RPS (ranked probability
+  score) for the live model, the market blend, ratings + temperature,
+  ratings only, and the market itself (`soccer_ratings/metrics.py`).
+  Log-loss punishes confident misses hardest. RPS treats outcomes as
+  ordered (a draw is "closer" to a home win than an away win is), which
+  is the standard football metric.
+- **Market-weight sweep**: the live model blended with the market at
+  0%, 10%, …, 100% market, with the best weight by log-loss highlighted.
+  A best weight near 100% means the ratings add little the closing odds
+  don't already know. This is chosen on the same matches it's graded on,
+  so treat it as a diagnostic, not an out-of-sample setting.
+- **Market-anchored calibration**: the live model is blended toward the
   de-vigged market (`blend_with_market` in `soccer_ratings/odds.py`,
   `--market-weight`/`market_weight`, default 0.7 — i.e. 70% market/30%
   model) before anything else is computed from it. The market is close to

@@ -46,10 +46,78 @@
   </div>
 </div>
 <div class="market-meta" style="margin:8px 0;">
-  "Avg Brier Score" and the calibration/match tables below use the model blended {{ "%.0f"|format((b.market_weight or 0) * 100) }}%
-  toward the de-vigged market (raw ratings-only model shown separately as "Raw Model Brier") &mdash; edges and value bets are
-  computed from this blended view.
+  "Avg Brier Score" and the calibration/match tables below use the live model blended {{ "%.0f"|format((b.market_weight or 0) * 100) }}%
+  toward the de-vigged market &mdash; edges and value bets are computed from this blended view.
 </div>
+
+{% if b.scoreboard %}
+<h3 style="margin:16px 0 6px;">Forecast scoreboard</h3>
+<div class="table-wrap" style="margin-bottom:8px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Forecast</th>
+        <th class="col-num">Brier</th>
+        <th class="col-num">Log-loss</th>
+        <th class="col-num">RPS</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set market_row = b.scoreboard | selectattr("key", "equalto", "market") | first %}
+      {% for row in b.scoreboard %}
+      <tr>
+        <td>{{ row.label }}{% if row.key == "blended" %} ({{ "%.0f"|format((b.market_weight or 0) * 100) }}% market){% endif %}</td>
+        {% for metric in ["brier", "log_loss", "rps"] %}
+        <td class="col-num {% if row.key != 'market' and market_row %}{% if row[metric] < market_row[metric] %}is-positive{% elif row[metric] > market_row[metric] %}is-negative{% endif %}{% endif %}">{{ "%.4f"|format(row[metric]) }}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="market-meta" style="margin-bottom:18px;">
+  Lower is better for all three; green/red is better/worse than the market. <strong>Live model</strong> is exactly
+  what the dashboard prices (ratings &rarr; temperature &rarr; league-history calibration), replayed match by
+  match using only results from earlier dates, so no future data leaks in. Log-loss punishes confident misses
+  hardest; RPS treats a draw as closer to a home win than an away win is.
+</div>
+{% endif %}
+
+{% if b.market_weight_sweep %}
+<h3 style="margin:16px 0 6px;">How much should the market count?</h3>
+<div class="table-wrap" style="margin-bottom:8px;">
+  <table>
+    <thead>
+      <tr>
+        <th>Market weight</th>
+        {% for entry in b.market_weight_sweep %}<th class="col-num">{{ "%.0f"|format(entry.market_weight * 100) }}%</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for metric, label in [("log_loss", "Log-loss"), ("brier", "Brier"), ("rps", "RPS")] %}
+      <tr>
+        <td>{{ label }}</td>
+        {% for entry in b.market_weight_sweep %}
+        <td class="col-num {% if entry.is_best and metric == 'log_loss' %}is-positive{% endif %}">{{ "%.4f"|format(entry[metric]) }}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="market-meta" style="margin-bottom:18px;">
+  Best weight by log-loss: <strong>{{ "%.0f"|format(b.best_market_weight * 100) }}% market</strong>
+  (currently using {{ "%.0f"|format((b.market_weight or 0) * 100) }}%).
+  {% if b.best_market_weight >= 0.9 %}
+  At or near 100%, the ratings add little the closing odds don't already know in this league.
+  {% elif b.best_market_weight <= 0.3 %}
+  The model carries a lot of information the market misses here &mdash; or this league's sample is small; check the match count.
+  {% else %}
+  The ratings carry some independent information on top of the market.
+  {% endif %}
+  Chosen on the same matches it is graded on, so treat it as a diagnostic rather than a guaranteed out-of-sample setting.
+</div>
+{% endif %}
 
 <div class="multi-summary" style="margin-bottom:18px;">
   <div class="summary-card">

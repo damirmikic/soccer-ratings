@@ -546,6 +546,24 @@ function buildBacktestSummaryText(result) {
   lines.push(`Edge Threshold (relative, vs raw price): ${result.edge_threshold_percent != null ? result.edge_threshold_percent.toFixed(1) + "%" : "-"}`);
   lines.push("");
 
+  if ((result.scoreboard || []).length) {
+    lines.push("Forecast Scoreboard (lower is better)");
+    lines.push(["Forecast", "Brier", "Log-loss", "RPS"].join("\t"));
+    for (const row of result.scoreboard) {
+      lines.push([row.label, fmtBacktestValue(row.brier), fmtBacktestValue(row.log_loss), fmtBacktestValue(row.rps)].join("\t"));
+    }
+    lines.push("");
+  }
+
+  if ((result.market_weight_sweep || []).length) {
+    lines.push(`Market Weight Sweep (best by log-loss: ${result.best_market_weight})`);
+    lines.push(["Market Weight", "Log-loss", "Brier", "RPS"].join("\t"));
+    for (const entry of result.market_weight_sweep) {
+      lines.push([entry.market_weight, fmtBacktestValue(entry.log_loss), fmtBacktestValue(entry.brier), fmtBacktestValue(entry.rps)].join("\t"));
+    }
+    lines.push("");
+  }
+
   const bySide = result.value_bets_by_side || {};
   if (Object.keys(bySide).length) {
     lines.push("Value Bets By Side");
