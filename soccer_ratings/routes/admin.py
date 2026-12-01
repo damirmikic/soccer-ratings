@@ -9,8 +9,10 @@ from fastapi.templating import Jinja2Templates
 
 from ..security import (
     ADMIN_SESSION_COOKIE,
+    ADMIN_SESSION_MAX_AGE_SECONDS,
     configured_admin_token,
     is_admin_session_valid,
+    make_admin_session_value,
     require_admin,
 )
 from ..services import DashboardServices
@@ -19,9 +21,6 @@ _TEMPLATES_DIR = pathlib.Path(__file__).parent.parent / "templates"
 _templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
 
 router = APIRouter(prefix="/admin")
-
-_SESSION_MAX_AGE_SECONDS = 12 * 3600
-
 
 def _svc(request: Request) -> DashboardServices:
     return request.app.state.services
@@ -61,8 +60,8 @@ async def admin_login(request: Request) -> RedirectResponse:
     response = RedirectResponse(url="/admin", status_code=303)
     response.set_cookie(
         ADMIN_SESSION_COOKIE,
-        supplied,
-        max_age=_SESSION_MAX_AGE_SECONDS,
+        make_admin_session_value(configured),
+        max_age=ADMIN_SESSION_MAX_AGE_SECONDS,
         httponly=True,
         secure=True,
         samesite="strict",

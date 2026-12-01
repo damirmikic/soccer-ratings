@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 import time
@@ -20,6 +21,7 @@ EXPENSIVE_PATHS = frozenset(
         "/api/league-history/build",
         "/api/league-history/import",
         "/api/country-history/import",
+        "/api/refresh",
     }
 )
 
@@ -43,6 +45,37 @@ def configured_admin_token() -> str:
     return os.environ.get(ADMIN_TOKEN_ENV, "").strip()
 
 
+ADMIN_SESSION_MAX_AGE_SECONDS = 12 * 3600
+
+
+def _session_signature(token: str, expires_at: int) -> str:
+    return hmac.new(
+        token.encode("utf-8"),
+        f"admin-session:{expires_at}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def make_admin_session_value(token: str, *, now: float | None = None) -> str:
+    """Session cookie value: "<expiry>.<hmac>". The admin token itself never
+    leaves the server, so a leaked cookie only grants access until it
+    expires, and rotating ADMIN_TOKEN invalidates every outstanding session."""
+    issued = time.time() if now is None else now
+    expires_at = int(issued) + ADMIN_SESSION_MAX_AGE_SECONDS
+    return f"{expires_at}.{_session_signature(token, expires_at)}"
+
+
+def _session_value_is_valid(value: str, token: str, *, now: float | None = None) -> bool:
+    expires_raw, sep, signature = value.partition(".")
+    if not sep or not expires_raw.isdigit() or not signature:
+        return False
+    expires_at = int(expires_raw)
+    current = time.time() if now is None else now
+    if expires_at <= current:
+        return False
+    return hmac.compare_digest(signature, _session_signature(token, expires_at))
+
+
 def is_admin_session_valid(request: Request) -> bool:
     """Checks only the /admin login cookie, for pages that need to branch
     between a login form and the real content rather than raise a 401."""
@@ -50,16 +83,16 @@ def is_admin_session_valid(request: Request) -> bool:
     if not configured:
         return False
     supplied = request.cookies.get(ADMIN_SESSION_COOKIE, "")
-    return bool(supplied) and hmac.compare_digest(supplied, configured)
+    return bool(supplied) and _session_value_is_valid(supplied, configured)
 
 
 async def require_admin(request: Request) -> None:
     """Guard for endpoints that scrape upstream or write to the database.
 
-    The token may arrive as an X-Admin-Token header, an admin_token query
-    parameter, an admin_token form field (the JSON API), or the /admin
-    session cookie set after logging in there (the admin page's buttons
-    rely on this so they don't need to resubmit the token per click). When
+    Accepted credentials: an X-Admin-Token header, an admin_token form
+    field (POST), or the signed /admin session cookie set after logging in
+    there. The token is deliberately NOT accepted as a query parameter —
+    URLs end up in access logs, browser history and Referer headers. When
     ADMIN_TOKEN is not configured the endpoints stay disabled so a fresh
     deployment is closed by default.
     """
@@ -70,11 +103,10 @@ async def require_admin(request: Request) -> None:
             detail="Admin actions are disabled. Set the ADMIN_TOKEN environment variable to enable imports.",
         )
 
-    supplied = (
-        request.headers.get("x-admin-token", "")
-        or request.query_params.get("admin_token", "")
-        or request.cookies.get(ADMIN_SESSION_COOKIE, "")
-    )
+    if is_admin_session_valid(request):
+        return
+
+    supplied = request.headers.get("x-admin-token", "")
     if not supplied and request.method == "POST":
         content_type = request.headers.get("content-type", "")
         if "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
@@ -119,8 +151,39 @@ class RateLimiter:
             del self._hits[key]
 
 
+CLIENT_IP_HEADER_ENV = "CLIENT_IP_HEADER"
+TRUSTED_PROXY_HOPS_ENV = "TRUSTED_PROXY_HOPS"
+
+
+def _trusted_proxy_hops() -> int:
+    try:
+        return max(1, int(os.environ.get(TRUSTED_PROXY_HOPS_ENV, "1")))
+    except ValueError:
+        return 1
+
+
 def client_ip(request: Request) -> str:
+    """Best-effort client IP for rate limiting.
+
+    The leftmost X-Forwarded-For entry is whatever the client sent, so
+    trusting it lets anyone dodge the rate limiter by sending a fresh fake
+    IP per request. Instead:
+
+    - if CLIENT_IP_HEADER is set (e.g. "cf-connecting-ip"), use that header,
+      which the edge proxy overwrites rather than appends to;
+    - otherwise take the entry TRUSTED_PROXY_HOPS (default 1) from the right
+      of X-Forwarded-For, i.e. the address our own proxy saw connecting.
+    """
+    header_name = os.environ.get(CLIENT_IP_HEADER_ENV, "").strip().lower()
+    if header_name:
+        value = request.headers.get(header_name, "").strip()
+        if value:
+            return value
+
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if entries:
+            hops = _trusted_proxy_hops()
+            return entries[max(0, len(entries) - hops)]
     return request.client.host if request.client else "unknown"
