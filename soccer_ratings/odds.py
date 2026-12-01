@@ -148,34 +148,208 @@ def calculate_match_probabilities(
         away_goal_scale=away_goal_scale,
         away_goal_rate=away_goal_rate,
     )
+    grid = build_score_grid(lambda_home, lambda_away, rho=rho, max_goals=max_goals)
+    return {key: round(value, 4) for key, value in grid_outcome_probabilities(grid).items()}
 
+
+# ---------------------------------------------------------------------------
+# Score grid: one joint distribution over scorelines that every market is
+# read from, so 1X2, double chance, DNB, Asian handicap, totals and BTTS can
+# never disagree with each other.
+# ---------------------------------------------------------------------------
+
+
+def build_score_grid(
+    lambda_home: float,
+    lambda_away: float,
+    rho: float = DEFAULT_RHO,
+    max_goals: int = DEFAULT_MAX_GOALS,
+) -> list[list[float]]:
+    """Normalized Dixon-Coles scoreline grid: grid[h][a] = P(home h, away a).
+
+    Cells are clamped at zero before normalizing: the Dixon-Coles tau for
+    0-1/1-0 goes negative when |rho| * lambda > 1, which a strongly
+    negative fitted rho plus a big favorite can reach.
+    """
+    lambda_home = min(GOAL_LAMBDA_MAX, max(GOAL_LAMBDA_MIN, float(lambda_home)))
+    lambda_away = min(GOAL_LAMBDA_MAX, max(GOAL_LAMBDA_MIN, float(lambda_away)))
     home_pmf = [_poisson_probability(goals, lambda_home) for goals in range(max_goals + 1)]
     away_pmf = [_poisson_probability(goals, lambda_away) for goals in range(max_goals + 1)]
-
-    home_probability = 0.0
-    draw_probability = 0.0
-    away_probability = 0.0
-    for home_goals, p_home in enumerate(home_pmf):
-        for away_goals, p_away in enumerate(away_pmf):
-            probability = p_home * p_away * _dixon_coles_tau(
-                home_goals, away_goals, lambda_home, lambda_away, rho
-            )
-            if home_goals > away_goals:
-                home_probability += probability
-            elif home_goals == away_goals:
-                draw_probability += probability
-            else:
-                away_probability += probability
-
-    total = home_probability + draw_probability + away_probability
+    grid = [
+        [
+            max(0.0, p_home * p_away * _dixon_coles_tau(h, a, lambda_home, lambda_away, rho))
+            for a, p_away in enumerate(away_pmf)
+        ]
+        for h, p_home in enumerate(home_pmf)
+    ]
+    total = sum(sum(row) for row in grid)
     if total <= 0:
-        return {"home": 0.0, "draw": 0.0, "away": 0.0}
+        return grid
+    return [[cell / total for cell in row] for row in grid]
 
-    return {
-        "home": round(home_probability / total, 4),
-        "draw": round(draw_probability / total, 4),
-        "away": round(away_probability / total, 4),
+
+def _cell_outcome(home_goals: int, away_goals: int) -> str:
+    if home_goals > away_goals:
+        return "home"
+    if home_goals == away_goals:
+        return "draw"
+    return "away"
+
+
+def grid_outcome_probabilities(grid: list[list[float]]) -> dict[str, float]:
+    totals = {"home": 0.0, "draw": 0.0, "away": 0.0}
+    for h, row in enumerate(grid):
+        for a, cell in enumerate(row):
+            totals[_cell_outcome(h, a)] += cell
+    mass = sum(totals.values())
+    if mass <= 0:
+        return {key: 0.0 for key in OUTCOMES}
+    return {key: value / mass for key, value in totals.items()}
+
+
+def reweight_grid_to_outcomes(
+    grid: list[list[float]], target: dict[str, float]
+) -> list[list[float]]:
+    """Scale every home-win / draw / away-win cell by one factor per outcome
+    so the grid's 1X2 marginals equal `target` exactly.
+
+    This is how the history-calibrated 1X2 (which is what the model has
+    actually been tuned and backtested on) is pushed into the scoreline
+    distribution: within each outcome the relative scoreline shape from the
+    goal model is kept, so e.g. extra draw probability lands on 0-0/1-1 in
+    the proportions the goal model implies, and the totals/BTTS/handicap
+    markets move with it instead of being priced off a different view.
+    """
+    current = grid_outcome_probabilities(grid)
+    factors = {
+        key: (float(target.get(key, 0.0)) / current[key]) if current[key] > 1e-12 else 0.0
+        for key in OUTCOMES
     }
+    reweighted = [
+        [cell * factors[_cell_outcome(h, a)] for a, cell in enumerate(row)]
+        for h, row in enumerate(grid)
+    ]
+    total = sum(sum(row) for row in reweighted)
+    if total <= 0:
+        return grid
+    return [[cell / total for cell in row] for row in reweighted]
+
+
+def grid_expected_goals(grid: list[list[float]]) -> dict[str, float]:
+    home = sum(h * cell for h, row in enumerate(grid) for cell in row)
+    away = sum(a * cell for row in grid for a, cell in enumerate(row))
+    return {"home": round(home, 3), "away": round(away, 3), "total": round(home + away, 3)}
+
+
+def grid_total_goals_probabilities(grid: list[list[float]], line: float = 2.5) -> dict[str, float]:
+    """Over/under `line`; on a whole-number line the push is excluded and
+    the remaining two outcomes renormalized (how the bet actually settles)."""
+    over = under = 0.0
+    for h, row in enumerate(grid):
+        for a, cell in enumerate(row):
+            if h + a > line:
+                over += cell
+            elif h + a < line:
+                under += cell
+    settled = over + under
+    if settled <= 0:
+        return {"over": 0.0, "under": 0.0}
+    return {"over": round(over / settled, 4), "under": round(under / settled, 4)}
+
+
+def grid_btts_probabilities(grid: list[list[float]]) -> dict[str, float]:
+    yes = sum(cell for h, row in enumerate(grid) for a, cell in enumerate(row) if h > 0 and a > 0)
+    yes = min(1.0, max(0.0, yes))
+    return {"yes": round(yes, 4), "no": round(1.0 - yes, 4)}
+
+
+def grid_asian_handicap_probabilities(grid: list[list[float]], line: float) -> dict[str, float]:
+    """Home side's handicap `line` (e.g. -0.5, -1.0, -1.5). Whole lines can
+    push; the push is excluded and the two settling sides renormalized."""
+    home = away = 0.0
+    for h, row in enumerate(grid):
+        for a, cell in enumerate(row):
+            margin = h - a + line
+            if margin > 0:
+                home += cell
+            elif margin < 0:
+                away += cell
+    settled = home + away
+    if settled <= 0:
+        return {"home": 0.0, "away": 0.0}
+    return {"home": round(home / settled, 4), "away": round(away / settled, 4)}
+
+
+def build_consistent_markets(
+    expected_home_goals: float,
+    expected_away_goals: float,
+    outcome_probabilities: dict[str, float],
+    *,
+    rho: float = DEFAULT_RHO,
+    total_goals_line: float = 2.5,
+    handicap_lines: tuple[float, ...] = (-0.5, -1.0, -1.5),
+) -> dict:
+    """Every derived market from a single scoreline grid.
+
+    The grid starts from the goal model's expected goals (ratings blended
+    with league/team scoring history — the best view of *how many* goals)
+    and is then reweighted so its 1X2 equals `outcome_probabilities` (the
+    calibrated 1X2 — the best view of *who wins*). Totals, BTTS and the
+    handicap lines are all read off that one grid.
+    """
+    grid = build_score_grid(expected_home_goals, expected_away_goals, rho=rho)
+    grid = reweight_grid_to_outcomes(grid, outcome_probabilities)
+    return {
+        "expected_goals": grid_expected_goals(grid),
+        "total_goals": grid_total_goals_probabilities(grid, total_goals_line),
+        "btts": grid_btts_probabilities(grid),
+        "asian_handicap": {line: grid_asian_handicap_probabilities(grid, line) for line in handicap_lines},
+    }
+
+
+def resolve_tuning_params(tuning_params: dict[str, float] | None) -> dict[str, float]:
+    """A league's fitted parameters with module defaults filled in — the one
+    place the live dashboard, the backtest and the tuning code read them."""
+    params = tuning_params or {}
+    return {
+        "home_advantage": float(params.get("home_advantage") or 0.0),
+        "rho": float(params["rho"]) if params.get("rho") is not None else DEFAULT_RHO,
+        "weight_scale": float(params.get("weight_scale") if params.get("weight_scale") is not None else 1.5),
+        "decay_half_life_days": float(params.get("decay_half_life_days") or 182.5),
+        "home_goal_scale": float(params.get("home_goal_scale") or DEFAULT_HOME_GOAL_SCALE),
+        "home_goal_rate": float(params.get("home_goal_rate") or DEFAULT_HOME_GOAL_RATE),
+        "away_goal_scale": float(params.get("away_goal_scale") or DEFAULT_AWAY_GOAL_SCALE),
+        "away_goal_rate": float(params.get("away_goal_rate") or DEFAULT_AWAY_GOAL_RATE),
+        "temperature": float(params.get("temperature") or DEFAULT_TEMPERATURE),
+    }
+
+
+def live_outcome_probabilities(
+    home_rating: float,
+    away_rating: float,
+    historical_context: dict[str, float] | None,
+    params: dict[str, float],
+) -> tuple[dict[str, float], dict[str, float]]:
+    """The dashboard's 1X2 pipeline: ratings -> score grid -> temperature ->
+    league-history calibration. Returns (after-temperature, final).
+
+    Shared by soccer_ratings.client (live pricing) and
+    soccer_ratings.backtest (walk-forward replay), so what is scored is
+    exactly what users see.
+    """
+    base = calculate_match_probabilities(
+        float(home_rating),
+        float(away_rating),
+        home_advantage=params["home_advantage"],
+        rho=params["rho"],
+        home_goal_scale=params["home_goal_scale"],
+        home_goal_rate=params["home_goal_rate"],
+        away_goal_scale=params["away_goal_scale"],
+        away_goal_rate=params["away_goal_rate"],
+    )
+    base = apply_temperature(base, params["temperature"])
+    final = calibrate_probabilities_with_history(base, historical_context, weight_scale=params["weight_scale"])
+    return base, final
 
 
 def build_odds_from_probabilities(probabilities: dict[str, float]) -> dict[str, float]:

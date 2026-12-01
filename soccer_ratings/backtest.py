@@ -3,19 +3,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from .matchkeys import dedupe_matches
+from .metrics import average_scores, score_forecast
 from .odds import (
-    DEFAULT_AWAY_GOAL_RATE,
-    DEFAULT_AWAY_GOAL_SCALE,
-    DEFAULT_HOME_GOAL_RATE,
-    DEFAULT_HOME_GOAL_SCALE,
     DEFAULT_MARKET_WEIGHT,
-    DEFAULT_RHO,
-    DEFAULT_TEMPERATURE,
-    apply_temperature,
     blend_with_market,
     calculate_match_probabilities,
+    live_outcome_probabilities,
     parse_date,
+    resolve_tuning_params,
 )
+from .walkforward import walk_forward_history_contexts
 
 OUTCOMES = ("home", "draw", "away")
 
@@ -38,6 +35,18 @@ DEFAULT_EDGE_THRESHOLD_PERCENT = 10.0
 # toward this side" rather than "the model has found real edge" — see
 # value_bets_by_side/roi_trustworthy below.
 MAX_TRUSTWORTHY_SIDE_SHARE = 0.6
+
+# Market weights tried by the sweep (0 = pure model, 1 = pure market).
+MARKET_WEIGHT_SWEEP = tuple(round(step / 10, 1) for step in range(11))
+
+# Forecasts scored side by side, in display order.
+FORECASTS = (
+    ("live", "Live model (what the dashboard shows)"),
+    ("blended", "Live model blended with market"),
+    ("recalibrated", "Ratings + temperature (no history)"),
+    ("raw", "Ratings only"),
+    ("market", "Market (de-vigged closing odds)"),
+)
 
 
 def implied_probabilities_from_odds(
@@ -73,16 +82,21 @@ def evaluate_match(
     stake: float = 1.0,
     tuning_params: dict[str, float] | None = None,
     market_weight: float = DEFAULT_MARKET_WEIGHT,
+    history_context: dict | None = None,
 ) -> dict | None:
     """Score one completed historical match: model vs market.
 
     Uses the ratings and bookmaker odds that were stored on the match row
-    itself (i.e. as they were when the match was actually played), and the
-    plain ratings-only model (no historical calibration) so the backtest
-    never leaks knowledge of other matches — including future ones — into
-    a match's own prediction.
+    itself (i.e. as they were when the match was actually played).
 
-    The raw ratings-only model is blended toward the de-vigged market
+    "Live" probabilities are the dashboard's own pipeline
+    (odds.live_outcome_probabilities): ratings -> temperature -> league
+    history calibration, with history_context built only from matches
+    played before this one (run_league_backtest supplies it via
+    soccer_ratings.walkforward), so nothing leaks from the future. Without
+    a history_context the live model reduces to ratings + temperature.
+
+    The live model is blended toward the de-vigged market
     (blend_with_market, weighted market_weight toward the market) before
     edges/value bets are derived from it — the market anchor corrects the
     model's systematic biases and confidence errors, so what actually gets
@@ -114,37 +128,28 @@ def evaluate_match(
     if home_odds <= 0 or draw_odds <= 0 or away_odds <= 0:
         return None
 
-    # Load tuning parameters
-    tuning_params = tuning_params or {}
-    home_advantage = tuning_params.get("home_advantage", 0.0)
-    rho = tuning_params.get("rho", DEFAULT_RHO)
-    home_goal_scale = tuning_params.get("home_goal_scale", DEFAULT_HOME_GOAL_SCALE)
-    home_goal_rate = tuning_params.get("home_goal_rate", DEFAULT_HOME_GOAL_RATE)
-    away_goal_scale = tuning_params.get("away_goal_scale", DEFAULT_AWAY_GOAL_SCALE)
-    away_goal_rate = tuning_params.get("away_goal_rate", DEFAULT_AWAY_GOAL_RATE)
-    temperature = tuning_params.get("temperature", DEFAULT_TEMPERATURE)
-
+    params = resolve_tuning_params(tuning_params)
     raw_model_probabilities = calculate_match_probabilities(
         float(home_rating),
         float(away_rating),
-        home_advantage=home_advantage,
-        rho=rho,
-        home_goal_scale=home_goal_scale,
-        home_goal_rate=home_goal_rate,
-        away_goal_scale=away_goal_scale,
-        away_goal_rate=away_goal_rate,
+        home_advantage=params["home_advantage"],
+        rho=params["rho"],
+        home_goal_scale=params["home_goal_scale"],
+        home_goal_rate=params["home_goal_rate"],
+        away_goal_scale=params["away_goal_scale"],
+        away_goal_rate=params["away_goal_rate"],
     )
-    # Temperature scaling corrects the raw model's own over/under-confidence
-    # (fit per league by soccer_ratings.tuning.fit_league_model) before the
-    # market gets a vote — see odds.apply_temperature. raw_model_probabilities
-    # stays untouched below so the raw-vs-recalibrated-vs-market Brier
-    # comparison keeps showing what temperature scaling is actually buying.
-    recalibrated_probabilities = apply_temperature(raw_model_probabilities, temperature)
+    # recalibrated = after temperature scaling (per-league confidence fix);
+    # live = recalibrated + league-history calibration, i.e. exactly what
+    # the dashboard would have shown before kickoff.
+    recalibrated_probabilities, live_probabilities = live_outcome_probabilities(
+        float(home_rating), float(away_rating), history_context, params
+    )
     market_probabilities, overround = implied_probabilities_from_odds(
         float(home_odds), float(draw_odds), float(away_odds)
     )
     model_probabilities = blend_with_market(
-        recalibrated_probabilities, market_probabilities, market_weight=market_weight
+        live_probabilities, market_probabilities, market_weight=market_weight
     )
     outcome = match_outcome(int(home_goals), int(away_goals))
     market_odds = {"home": float(home_odds), "draw": float(draw_odds), "away": float(away_odds)}
@@ -164,10 +169,13 @@ def evaluate_match(
         for key in OUTCOMES
     }
 
-    def _brier(probabilities: dict[str, float]) -> float:
-        return sum(
-            (probabilities[key] - (1.0 if key == outcome else 0.0)) ** 2 for key in OUTCOMES
-        )
+    scores = {
+        "live": score_forecast(live_probabilities, outcome),
+        "blended": score_forecast(model_probabilities, outcome),
+        "recalibrated": score_forecast(recalibrated_probabilities, outcome),
+        "raw": score_forecast(raw_model_probabilities, outcome),
+        "market": score_forecast(market_probabilities, outcome),
+    }
 
     value_bets = [key for key in OUTCOMES if edges[key] >= edge_threshold_percent]
     staked = stake * len(value_bets)
@@ -185,15 +193,19 @@ def evaluate_match(
         "model_probabilities": model_probabilities,
         "raw_model_probabilities": raw_model_probabilities,
         "recalibrated_probabilities": recalibrated_probabilities,
+        "live_model_probabilities": live_probabilities,
+        "history_sample_size": (history_context or {}).get("sample_size", 0),
         "market_probabilities": {key: round(value, 4) for key, value in market_probabilities.items()},
         "raw_implied_probabilities": {key: round(value, 4) for key, value in raw_implied_probabilities.items()},
         "market_odds": market_odds,
         "overround": round(overround, 4),
         "edges": edges,
-        "brier": round(_brier(model_probabilities), 4),
-        "raw_model_brier": round(_brier(raw_model_probabilities), 4),
-        "recalibrated_brier": round(_brier(recalibrated_probabilities), 4),
-        "market_brier": round(_brier(market_probabilities), 4),
+        "brier": scores["blended"]["brier"],
+        "raw_model_brier": scores["raw"]["brier"],
+        "recalibrated_brier": scores["recalibrated"]["brier"],
+        "live_model_brier": scores["live"]["brier"],
+        "market_brier": scores["market"]["brier"],
+        "scores": scores,
         "value_bets": value_bets,
         "staked": round(staked, 2),
         "profit": round(profit, 2),
@@ -220,6 +232,8 @@ def run_league_backtest(
     """
     matches, duplicates_dropped = dedupe_matches(matches)
     ratings_as_of = _build_ratings_as_of_report(matches)
+    # Each match's history context from strictly earlier matches only.
+    history_contexts = walk_forward_history_contexts(matches)
 
     evaluated = [
         row
@@ -230,8 +244,9 @@ def run_league_backtest(
                 stake=stake,
                 tuning_params=tuning_params,
                 market_weight=market_weight,
+                history_context=context,
             )
-            for match in matches
+            for match, context in zip(matches, history_contexts)
         )
         if row is not None
     ]
@@ -250,6 +265,11 @@ def run_league_backtest(
     avg_raw_model_brier = sum(row["raw_model_brier"] for row in evaluated) / len(evaluated)
     avg_recalibrated_brier = sum(row["recalibrated_brier"] for row in evaluated) / len(evaluated)
     avg_market_brier = sum(row["market_brier"] for row in evaluated) / len(evaluated)
+    scoreboard = [
+        {"key": key, "label": label, **average_scores([row["scores"][key] for row in evaluated])}
+        for key, label in FORECASTS
+    ]
+    market_weight_sweep, best_market_weight = _sweep_market_weight(evaluated)
     pick_hits = sum(
         1
         for row in evaluated
@@ -295,6 +315,9 @@ def run_league_backtest(
         "avg_recalibrated_brier": round(avg_recalibrated_brier, 4),
         "avg_market_brier": round(avg_market_brier, 4),
         "beats_market": beats_market,
+        "scoreboard": scoreboard,
+        "market_weight_sweep": market_weight_sweep,
+        "best_market_weight": best_market_weight,
         "pick_accuracy_percent": round(pick_hits / len(evaluated) * 100.0, 1),
         "calibration": _build_calibration_buckets(evaluated),
         "value_bet_matches": len(value_rows),
@@ -314,6 +337,34 @@ def run_league_backtest(
         ),
         "matches": evaluated,
     }
+
+
+def _sweep_market_weight(evaluated: list[dict]) -> tuple[list[dict], float | None]:
+    """Score the live model blended with the market at each weight in
+    MARKET_WEIGHT_SWEEP; the best is the one with the lowest log-loss.
+
+    This is in-sample (the same matches choose and grade the weight), so
+    read it as a diagnostic, not a guaranteed out-of-sample setting: a best
+    weight at or near 1.0 says the ratings add nothing the closing odds
+    don't already know; a clearly lower one says they carry real
+    independent information.
+    """
+    sweep = []
+    for weight in MARKET_WEIGHT_SWEEP:
+        rows = [
+            score_forecast(
+                blend_with_market(row["live_model_probabilities"], row["market_probabilities"], market_weight=weight),
+                row["outcome"],
+            )
+            for row in evaluated
+        ]
+        sweep.append({"market_weight": weight, **average_scores(rows)})
+    if not sweep:
+        return sweep, None
+    best = min(sweep, key=lambda entry: (entry["log_loss"], entry["market_weight"]))
+    for entry in sweep:
+        entry["is_best"] = entry is best
+    return sweep, best["market_weight"]
 
 
 def _build_ratings_as_of_report(matches: list[dict]) -> dict:

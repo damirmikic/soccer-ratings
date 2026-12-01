@@ -11,28 +11,15 @@ from urllib.request import Request, urlopen
 from .matchhistory import build_form_guide, build_head_to_head
 from .matchkeys import match_identity_key, sort_matches_by_date
 from .odds import (
-    DEFAULT_AWAY_GOAL_RATE,
-    DEFAULT_AWAY_GOAL_SCALE,
-    DEFAULT_HOME_GOAL_RATE,
-    DEFAULT_HOME_GOAL_SCALE,
-    DEFAULT_RHO,
-    DEFAULT_TEMPERATURE,
     apply_shin_margin,
-    apply_temperature,
-    build_asian_handicap_odds,
-    build_btts_odds,
-    build_dnb_odds,
+    build_consistent_markets,
     build_double_chance_odds,
     build_odds_from_probabilities,
-    build_total_goals_odds,
-    calculate_asian_handicap_probabilities,
-    calculate_btts_probabilities,
     calculate_dnb_probabilities,
     calculate_double_chance_probabilities,
-    calculate_match_probabilities,
-    calculate_total_goals_probabilities,
-    calibrate_probabilities_with_history,
     estimate_expected_goals,
+    live_outcome_probabilities,
+    resolve_tuning_params,
     summarize_historical_match_context,
     summarize_team_goal_context,
 )
@@ -333,102 +320,70 @@ def compare_teams_from_ratings(
     home_rating = float(home_entry["rating"])
     away_rating = float(away_entry["rating"])
 
-    # Load tuning parameters
-    tuning_params = tuning_params or {}
-    home_advantage = tuning_params.get("home_advantage", 0.0)
-    rho = tuning_params.get("rho", DEFAULT_RHO)
-    weight_scale = tuning_params.get("weight_scale", 1.5)
-    decay_half_life_days = tuning_params.get("decay_half_life_days", 182.5)
-    home_goal_scale = tuning_params.get("home_goal_scale", DEFAULT_HOME_GOAL_SCALE)
-    home_goal_rate = tuning_params.get("home_goal_rate", DEFAULT_HOME_GOAL_RATE)
-    away_goal_scale = tuning_params.get("away_goal_scale", DEFAULT_AWAY_GOAL_SCALE)
-    away_goal_rate = tuning_params.get("away_goal_rate", DEFAULT_AWAY_GOAL_RATE)
-    temperature = tuning_params.get("temperature", DEFAULT_TEMPERATURE)
-
-    base_probabilities = calculate_match_probabilities(
-        home_rating,
-        away_rating,
-        home_advantage=home_advantage,
-        rho=rho,
-        home_goal_scale=home_goal_scale,
-        home_goal_rate=home_goal_rate,
-        away_goal_scale=away_goal_scale,
-        away_goal_rate=away_goal_rate,
-    )
-    # Same recalibration step soccer_ratings.backtest.evaluate_match applies
-    # to its "raw model" output, before anything else (history calibration
-    # here, the market blend there) gets a say — see odds.apply_temperature.
-    base_probabilities = apply_temperature(base_probabilities, temperature)
+    params = resolve_tuning_params(tuning_params)
     historical_context = summarize_historical_match_context(
         historical_matches or [],
         target_rating_gap=home_rating - away_rating,
-        decay_half_life_days=decay_half_life_days,
+        decay_half_life_days=params["decay_half_life_days"],
     )
     team_goal_context = summarize_team_goal_context(
         historical_matches or [],
         home_team=home_team,
         away_team=away_team,
     )
-    probabilities = calibrate_probabilities_with_history(
-        base_probabilities,
-        historical_context,
-        weight_scale=weight_scale,
+    # 1X2: ratings -> grid -> temperature -> history calibration. Same
+    # function the backtest replays, so the backtest scores what users see.
+    base_probabilities, probabilities = live_outcome_probabilities(
+        home_rating, away_rating, historical_context, params
     )
     dnb_probabilities = calculate_dnb_probabilities(probabilities)
     odds = build_odds_from_probabilities(probabilities)
     dnb_odds = build_odds_from_probabilities(dnb_probabilities)
-    expected_goals = estimate_expected_goals(
+
+    # Goal markets: one scoreline grid built from the goal model's expected
+    # goals (ratings + league/team scoring history), reweighted so its 1X2
+    # equals `probabilities`. Totals, BTTS and every handicap line are read
+    # off that same grid, so no two markets can contradict each other (e.g.
+    # AH -0.5 home is exactly the 1X2 home price).
+    goal_model_expected_goals = estimate_expected_goals(
         home_rating,
         away_rating,
         historical_context,
         team_goal_context=team_goal_context,
-        home_advantage=home_advantage,
-        home_goal_scale=home_goal_scale,
-        home_goal_rate=home_goal_rate,
-        away_goal_scale=away_goal_scale,
-        away_goal_rate=away_goal_rate,
+        home_advantage=params["home_advantage"],
+        home_goal_scale=params["home_goal_scale"],
+        home_goal_rate=params["home_goal_rate"],
+        away_goal_scale=params["away_goal_scale"],
+        away_goal_rate=params["away_goal_rate"],
     )
-    total_goals_probabilities = calculate_total_goals_probabilities(
-        expected_goals["home"],
-        expected_goals["away"],
-        line=2.5,
+    goal_markets = build_consistent_markets(
+        goal_model_expected_goals["home"],
+        goal_model_expected_goals["away"],
+        probabilities,
+        rho=params["rho"],
     )
-    total_goals_odds = build_total_goals_odds(
-        expected_goals["home"],
-        expected_goals["away"],
-        line=2.5,
-    )
-    btts_probabilities = calculate_btts_probabilities(
-        expected_goals["home"],
-        expected_goals["away"],
-    )
-    btts_odds = build_btts_odds(
-        expected_goals["home"],
-        expected_goals["away"],
-    )
+    expected_goals = goal_markets["expected_goals"]
+    total_goals_probabilities = goal_markets["total_goals"]
+    total_goals_odds = build_odds_from_probabilities(total_goals_probabilities)
+    btts_probabilities = goal_markets["btts"]
+    btts_odds = build_odds_from_probabilities(btts_probabilities)
     market = apply_shin_margin(probabilities, margin_percent)
     dnb_market = apply_shin_margin(dnb_probabilities, margin_percent)
     total_goals_market = apply_shin_margin(total_goals_probabilities, margin_percent)
     btts_market = apply_shin_margin(btts_probabilities, margin_percent)
-    
+
     dc_probabilities = calculate_double_chance_probabilities(probabilities)
     dc_odds = build_double_chance_odds(dc_probabilities)
     dc_market = apply_shin_margin(dc_probabilities, margin_percent)
-    
-    ah_05_probabilities = calculate_asian_handicap_probabilities(
-        expected_goals["home"], expected_goals["away"], probabilities, -0.5
-    )
-    ah_10_probabilities = calculate_asian_handicap_probabilities(
-        expected_goals["home"], expected_goals["away"], probabilities, -1.0
-    )
-    ah_15_probabilities = calculate_asian_handicap_probabilities(
-        expected_goals["home"], expected_goals["away"], probabilities, -1.5
-    )
-    
+
+    ah_05_probabilities = goal_markets["asian_handicap"][-0.5]
+    ah_10_probabilities = goal_markets["asian_handicap"][-1.0]
+    ah_15_probabilities = goal_markets["asian_handicap"][-1.5]
+
     ah_05_odds = build_odds_from_probabilities(ah_05_probabilities)
     ah_10_odds = build_odds_from_probabilities(ah_10_probabilities)
     ah_15_odds = build_odds_from_probabilities(ah_15_probabilities)
-    
+
     ah_05_market = apply_shin_margin(ah_05_probabilities, margin_percent)
     ah_10_market = apply_shin_margin(ah_10_probabilities, margin_percent)
     ah_15_market = apply_shin_margin(ah_15_probabilities, margin_percent)
@@ -453,6 +408,7 @@ def compare_teams_from_ratings(
         "dnb_probabilities": dnb_probabilities,
         "dnb_odds": dnb_odds,
         "expected_goals": expected_goals,
+        "goal_model_expected_goals": goal_model_expected_goals,
         "team_goal_context": team_goal_context,
         "total_goals_probabilities": total_goals_probabilities,
         "total_goals_odds": total_goals_odds,
