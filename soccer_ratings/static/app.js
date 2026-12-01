@@ -60,21 +60,21 @@ document.addEventListener("input", (e) => {
   if (!e.target || e.target.id !== "team-filter") return;
   const query = e.target.value.trim().toLowerCase();
   document
-    .querySelectorAll('table[data-role="home-ratings"] tr[data-team], table[data-role="away-ratings"] tr[data-team]')
+    .querySelectorAll('table[data-role="ratings"] tr[data-team]')
     .forEach((row) => {
       const team = (row.dataset.team || "").toLowerCase();
       row.style.display = team.includes(query) ? "" : "none";
     });
 });
 
+// The combined ratings table marks the selected home team in red and the
+// selected away team in sky, matching the 1 / 2 colour coding.
 function highlightSelectedTeams() {
   const homeTeam = document.getElementById("home-team");
   const awayTeam = document.getElementById("away-team");
-  document.querySelectorAll('table[data-role="home-ratings"] tr[data-team]').forEach((row) => {
-    row.classList.toggle("is-selected-team", !!homeTeam && row.dataset.team === homeTeam.value);
-  });
-  document.querySelectorAll('table[data-role="away-ratings"] tr[data-team]').forEach((row) => {
-    row.classList.toggle("is-selected-team", !!awayTeam && row.dataset.team === awayTeam.value);
+  document.querySelectorAll('table[data-role="ratings"] tr[data-team]').forEach((row) => {
+    row.classList.toggle("is-selected-home", !!homeTeam && !!homeTeam.value && row.dataset.team === homeTeam.value);
+    row.classList.toggle("is-selected-away", !!awayTeam && !!awayTeam.value && row.dataset.team === awayTeam.value);
   });
 }
 

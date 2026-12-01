@@ -70,6 +70,22 @@ def league_options(request: Request, country_url: str = Query(...)) -> HTMLRespo
     return response
 
 
+def _league_labels(svc, country_url: str, league_url: str) -> tuple[str, str]:
+    """Display names for the league header. Both lookups hit the services'
+    caches (the selects that triggered this request needed them too); a
+    failure just falls back to a generic heading."""
+    league_name = country_name = ""
+    try:
+        if country_url:
+            league = next((l for l in svc.get_leagues(country_url) if l.get("league_path") == league_url), None)
+            league_name = (league or {}).get("league") or ""
+            country = next((c for c in svc.get_countries() if c.get("country_path") == country_url), None)
+            country_name = (country or {}).get("country") or ""
+    except Exception:
+        pass
+    return league_name, country_name
+
+
 @router.get("/league-content", response_class=HTMLResponse)
 def league_content(
     request: Request,
@@ -80,10 +96,14 @@ def league_content(
     ratings = svc.get_ratings(league_url) or {}
     home = ratings.get("home", [])
     away = ratings.get("away", [])
+    league_name, country_name = _league_labels(svc, country_url, league_url)
     response = _templates.TemplateResponse(
         request,
-        "fragments/league_content.html",
+        # Main content plus the sidebar controls as an out-of-band swap.
+        "fragments/league_content_swap.html",
         {
+            "league_name": league_name,
+            "country_name": country_name,
             "league_url": league_url,
             "country_url": country_url,
             "home": home,
@@ -114,7 +134,7 @@ def compare(
     margin: float = Query(0.0),
 ) -> HTMLResponse:
     if not home_team or not away_team or home_team == away_team:
-        return HTMLResponse("")
+        return _templates.TemplateResponse(request, "fragments/comparison_empty.html", {})
     svc = _svc(request)
     try:
         data = svc.get_comparison(

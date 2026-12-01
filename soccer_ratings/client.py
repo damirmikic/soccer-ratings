@@ -13,7 +13,6 @@ from .matchkeys import match_identity_key, sort_matches_by_date
 from .odds import (
     apply_shin_margin,
     build_consistent_markets,
-    build_double_chance_odds,
     build_odds_from_probabilities,
     calculate_dnb_probabilities,
     calculate_double_chance_probabilities,
@@ -372,9 +371,17 @@ def compare_teams_from_ratings(
     total_goals_market = apply_shin_margin(total_goals_probabilities, margin_percent)
     btts_market = apply_shin_margin(btts_probabilities, margin_percent)
 
+    # Double chance is two 1X2 outcomes added together, so price it from the
+    # 1X2 book directly: fair odds from the fair 1X2, margin odds from the
+    # Shin-adjusted 1X2. (Shin can't be run on the DC triple itself — it
+    # sums to 2, not 1.)
     dc_probabilities = calculate_double_chance_probabilities(probabilities)
-    dc_odds = build_double_chance_odds(dc_probabilities)
-    dc_market = apply_shin_margin(dc_probabilities, margin_percent)
+    dc_odds = build_odds_from_probabilities(dc_probabilities)
+    dc_market = {
+        "odds": build_odds_from_probabilities(
+            calculate_double_chance_probabilities(market["probabilities"])
+        )
+    }
 
     ah_05_probabilities = goal_markets["asian_handicap"][-0.5]
     ah_10_probabilities = goal_markets["asian_handicap"][-1.0]

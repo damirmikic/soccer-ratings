@@ -82,14 +82,30 @@ class RatingsTableMarkupTests(unittest.TestCase):
             "/fragments/league-content?league_url=/England/Premier-League/&country_url=/England/"
         )
         text = response.text
-        self.assertIn('data-role="home-ratings"', text)
-        self.assertIn('data-role="away-ratings"', text)
+        # One combined home-vs-away table replaces the two separate ones.
+        self.assertIn('data-role="ratings"', text)
+        self.assertNotIn('data-role="home-ratings"', text)
         self.assertIn('data-team="Arsenal"', text)
         self.assertIn('data-team="Chelsea"', text)
-        self.assertIn('data-sort-key="rank"', text)
-        self.assertIn('data-sort-key="team"', text)
-        self.assertIn('data-sort-key="rating"', text)
-        self.assertIn('data-cell="rating"', text)
+        for key in ("team", "home_rating", "home_rank", "away_rating", "away_rank", "diff"):
+            self.assertIn(f'data-sort-key="{key}"', text)
+            self.assertIn(f'data-cell="{key}"', text)
+
+    def test_sidebar_controls_swapped_out_of_band(self) -> None:
+        text = self.client.get(
+            "/fragments/league-content?league_url=/England/Premier-League/&country_url=/England/"
+        ).text
+        self.assertIn('id="league-sidebar" hx-swap-oob="innerHTML"', text)
+        sidebar = text[text.index('id="league-sidebar"'):]
+        self.assertIn('id="home-team"', sidebar)
+        self.assertIn('id="away-team"', sidebar)
+        self.assertIn('id="team-filter"', sidebar)
+
+    def test_compare_without_two_teams_shows_empty_state(self) -> None:
+        text = self.client.get(
+            "/fragments/compare?league_url=/England/Premier-League/&home_team=Arsenal"
+        ).text
+        self.assertIn("Pick a matchup", text)
 
     def test_team_filter_input_present(self) -> None:
         response = self.client.get(

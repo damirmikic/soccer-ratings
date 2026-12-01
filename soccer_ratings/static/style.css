@@ -1323,3 +1323,674 @@ td.is-value-bet {
     gap: 24px;
   }
 }
+
+/* ==========================================================================
+   League workspace layout (sidebar + workspace)
+   Sidebar: brand, league pickers, matchup pickers, league facts, filter.
+   Workspace: league header, tabs, matchup header + 1X2 bar + odds table,
+   head-to-head / form, combined home-vs-away ratings table.
+   ========================================================================== */
+
+.shell.app-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  padding: 0;
+}
+
+.sidebar {
+  position: relative;
+  padding: 26px 22px;
+  border-right: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.9), rgba(241, 245, 249, 0.6));
+}
+
+.sidebar > * + * {
+  margin-top: 22px;
+}
+
+.sidebar .brand-header {
+  margin-bottom: 0;
+}
+
+.sidebar-section + .sidebar-section,
+#league-sidebar > .sidebar-section {
+  margin-top: 22px;
+}
+
+#league-sidebar:has(> *) {
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.sidebar-section {
+  display: grid;
+  gap: 14px;
+}
+
+.sidebar-heading {
+  margin: 0;
+  font-family: "Barlow", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.sidebar .controls {
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin: 22px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.sidebar select,
+.sidebar input[type="number"],
+.sidebar input[type="search"] {
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 12px;
+}
+
+.sidebar input[type="number"] {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.sidebar .control {
+  gap: 6px;
+}
+
+.sidebar-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.facts-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.facts-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.facts-list > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.facts-list dt {
+  color: var(--muted);
+}
+
+.facts-list dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts-list dd.is-home { color: var(--accent); }
+.facts-list dd.is-draw { color: #475569; }
+.facts-list dd.is-away { color: #0284c7; }
+
+.workspace {
+  position: relative;
+  min-width: 0;
+  padding: 26px 28px 30px;
+}
+
+.workspace .breadcrumbs {
+  margin-bottom: 14px;
+}
+
+.league-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.league-header .eyebrow {
+  margin-bottom: 6px;
+}
+
+.league-header h1 {
+  margin: 0;
+}
+
+.league-header .freshness-banner {
+  margin-bottom: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+/* Welcome state (no league selected yet) */
+.welcome h1 {
+  max-width: 18ch;
+  margin-bottom: 10px;
+}
+
+.welcome .subtitle {
+  max-width: 60ch;
+  margin-bottom: 22px;
+  line-height: 1.55;
+}
+
+.welcome-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.welcome-link {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.welcome-link:hover {
+  border-color: rgba(225, 29, 46, 0.35);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.welcome-link strong {
+  font-family: "Barlow", sans-serif;
+  font-size: 17px;
+}
+
+.welcome-link span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Tabs sit flush above the single-match panel */
+.workspace .matchup {
+  border-radius: 20px;
+}
+
+.workspace .tabs {
+  padding: 14px 18px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Compact pills: undo the global full-width button styling */
+.workspace .tab-button {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 0;
+  padding: 8px 16px;
+  font-family: "Inter", sans-serif;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--muted);
+}
+
+.workspace .tab-button:hover {
+  color: var(--ink);
+  transform: none;
+}
+
+.workspace .tab-button.is-active {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ef233c, #c1121f);
+  color: #ffffff;
+}
+
+.workspace .tab-panel[data-tab-panel="single"] {
+  padding: 18px;
+}
+
+.workspace .tab-panel[data-tab-panel="multi"],
+.workspace .tab-panel[data-tab-panel="backtest"] {
+  padding: 18px;
+}
+
+/* Light match card (replaces the old dark card on this page) */
+.workspace .match-card {
+  /* Re-point the old dark-card palette at the light theme so inherited
+     rules (head-to-head, form guide) stay readable. */
+  --card-ink: var(--ink);
+  --card-muted: var(--muted);
+  --card-line: var(--line);
+  --card-accent: var(--accent-2);
+  display: grid;
+  gap: 18px;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.match-card-empty .empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.matchup-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #ffffff;
+}
+
+.matchup-side {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.matchup-side.is-home { text-align: left; }
+.matchup-side.is-away { text-align: right; }
+
+.matchup-side-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.matchup-side.is-home .matchup-side-label { color: var(--accent); }
+.matchup-side.is-away .matchup-side-label { color: #0284c7; }
+
+.matchup-side-team {
+  font-family: "Barlow", sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.matchup-side-rating {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-centre {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.gap-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.matchup-xg {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-model {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* 1X2 probability bar */
+.result-bar {
+  display: grid;
+  gap: 8px;
+}
+
+.result-bar-track {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--panel-3);
+}
+
+.result-bar-seg { display: block; height: 100%; }
+.result-bar-seg + .result-bar-seg { box-shadow: inset 2px 0 0 #ffffff; }
+.result-bar-seg.is-home { background: linear-gradient(90deg, #ef233c, #d90429); }
+.result-bar-seg.is-draw { background: linear-gradient(90deg, #94a3b8, #64748b); }
+.result-bar-seg.is-away { background: linear-gradient(90deg, #0ea5e9, #0284c7); }
+
+.result-bar-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-bar-labels b {
+  margin-right: 4px;
+  font-family: "Barlow", sans-serif;
+}
+
+.result-bar-labels small {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.result-bar-labels .is-home b { color: var(--accent); }
+.result-bar-labels .is-draw b { color: #475569; }
+.result-bar-labels .is-away b { color: #0284c7; }
+
+/* All markets in one table */
+.odds-table-wrap {
+  max-height: none;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.odds-table tbody tr:nth-child(odd),
+.odds-table tbody tr:hover {
+  background: transparent;
+}
+
+.odds-table tbody.odds-group:nth-of-type(even) {
+  background: #f8fafc;
+}
+
+.odds-table tbody.odds-group + tbody.odds-group tr:first-child > * {
+  border-top: 1px solid var(--line-strong);
+}
+
+.odds-table td,
+.odds-table th[scope="rowgroup"] {
+  padding: 9px 14px;
+}
+
+/* Group heading rows replace the market column on narrow screens only */
+.odds-group-heading {
+  display: none;
+}
+
+.odds-market {
+  vertical-align: top;
+  width: 20%;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  background: transparent;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.06);
+}
+
+.odds-market small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.odds-selection {
+  width: 32%;
+  white-space: normal;
+}
+
+.odds-prob {
+  width: 30%;
+}
+
+.odds-prob-value {
+  display: inline-block;
+  width: 40px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.prob-track {
+  display: inline-block;
+  vertical-align: middle;
+  width: calc(100% - 52px);
+  max-width: 180px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+
+.prob-fill { display: block; height: 100%; border-radius: 999px; }
+.prob-fill.is-home { background: var(--accent); }
+.prob-fill.is-draw { background: #64748b; }
+.prob-fill.is-away { background: var(--accent-2); }
+
+.odds-table .col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.odds-fair {
+  font-weight: 700;
+}
+
+.odds-priced {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* Head-to-head + recent form */
+.insight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.workspace .insight-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.workspace .insight-card h3,
+.workspace .insight-card strong {
+  color: var(--ink);
+}
+
+.workspace .insight-card .head-to-head-header {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspace .insight-card h3 {
+  margin: 0;
+  font-family: "Barlow", sans-serif;
+  font-size: 16px;
+}
+
+.workspace .insight-card .market-meta,
+.workspace .insight-card p {
+  margin: 0;
+}
+
+.workspace .form-guide {
+  grid-template-columns: 1fr;
+}
+
+.workspace .form-guide-team {
+  display: grid;
+  gap: 4px;
+}
+
+.workspace .form-guide-team small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Combined home-vs-away ratings table */
+.ratings-pane {
+  margin-top: 20px;
+  border-radius: 20px;
+}
+
+.ratings-table .col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ratings-table th.is-home { color: var(--accent); }
+.ratings-table th.is-away { color: #0284c7; }
+
+.ratings-table .col-rating {
+  font-weight: 700;
+}
+
+.ratings-table td.col-rank {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* A league has at most ~24 teams: show them all, no inner scroll box */
+.ratings-pane .table-wrap {
+  max-height: none;
+}
+
+.ratings-table tbody tr.is-selected-home {
+  background: rgba(225, 29, 46, 0.07);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ratings-table tbody tr.is-selected-away {
+  background: rgba(14, 165, 233, 0.08);
+  box-shadow: inset 3px 0 0 var(--accent-2);
+}
+
+.ratings-table td.col-match {
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 960px) {
+  .shell.app-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .workspace {
+    padding: 20px 16px 24px;
+  }
+
+  .league-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .insight-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .matchup-hero {
+    grid-template-columns: 1fr 1fr;
+    padding: 16px;
+  }
+
+  .matchup-centre {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .matchup-side-team {
+    font-size: 21px;
+  }
+
+  .result-bar-labels {
+    font-size: 12.5px;
+  }
+
+  .workspace .tabs {
+    flex-wrap: wrap;
+  }
+
+  .odds-table .odds-market,
+  .odds-table thead th:first-child {
+    display: none;
+  }
+
+  .odds-group-heading {
+    display: table-row;
+  }
+
+  .odds-group-heading th {
+    padding: 8px 12px;
+    background: #f1f5f9;
+    color: var(--ink);
+    font-size: 11px;
+  }
+
+  .odds-selection {
+    width: auto;
+  }
+
+  .odds-table td {
+    padding: 8px 10px;
+  }
+
+  .prob-track {
+    display: none;
+  }
+}

@@ -3,160 +3,179 @@
 {% set h2h = d.head_to_head %}
 {% set home_form = d.home_form %}
 {% set away_form = d.away_form %}
+{% set home_name = d.home_team.team %}
+{% set away_name = d.away_team.team %}
+{% set p = d.probabilities %}
+{% set show_margin = d.margin_percent > 0 %}
+
+{# One selection row. The first row of each market group passes `group`
+   (and the group's row count) to render the market label cell. #}
+{% macro odds_row(selection, prob, fair, priced, side, group=None, rows=1, note="") -%}
+<tr>
+  {% if group %}<th scope="rowgroup" rowspan="{{ rows }}" class="odds-market">{{ group }}{% if note %}<small>{{ note }}</small>{% endif %}</th>{% endif %}
+  <td class="odds-selection">{{ selection }}</td>
+  <td class="odds-prob">
+    <span class="odds-prob-value">{{ "%.0f"|format(prob * 100) }}%</span>
+    <span class="prob-track" aria-hidden="true"><span class="prob-fill is-{{ side }}" style="width: {{ '%.1f'|format(prob * 100) }}%"></span></span>
+  </td>
+  <td class="col-num odds-fair">{{ "%.2f"|format(fair) if fair else "-" }}</td>
+  {% if show_margin %}<td class="col-num odds-priced">{{ "%.2f"|format(priced) if priced else "-" }}</td>{% endif %}
+</tr>
+{%- endmacro %}
 
 <div class="match-card">
-  <div class="match-card-meta">
-    <span>Gap {{ "%.0f"|format(d.rating_gap) }}</span>
-    <span>Margin {{ "%.2f"|format(d.margin_percent) }}%</span>
-    <span>Overround {{ "%.1f"|format(d.shin.overround * 100) }}%</span>
-    {% if hc %}
-    <span>{{ d.history_source }} &middot; {{ hc.sample_size }} matches</span>
-    <span>xG {{ "%.2f"|format(d.expected_goals.home) }}&ndash;{{ "%.2f"|format(d.expected_goals.away) }}</span>
-    {% else %}
-    <span>Rating-only model</span>
-    {% endif %}
-  </div>
-
-  <div class="match-card-teams">
-    <span class="match-card-team">{{ d.home_team.team }}</span>
-    <span class="match-card-team">{{ d.away_team.team }}</span>
-  </div>
-
-  <div class="match-card-odds">
-    <div class="odds-pill">
-      <span class="odds-pill-label">1</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_odds.home) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.probabilities.home * 100) }}%</span>
+  <!-- Matchup header -->
+  <header class="matchup-hero">
+    <div class="matchup-side is-home">
+      <span class="matchup-side-label">Home &middot; rank {{ d.home_team.rank }}</span>
+      <span class="matchup-side-team">{{ home_name }}</span>
+      <span class="matchup-side-rating">{{ "%.2f"|format(d.home_team.rating) }}</span>
     </div>
-    <div class="odds-pill">
-      <span class="odds-pill-label">X</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_odds.draw) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.probabilities.draw * 100) }}%</span>
-    </div>
-    <div class="odds-pill">
-      <span class="odds-pill-label">2</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_odds.away) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.probabilities.away * 100) }}%</span>
-    </div>
-
-    <div class="odds-pill-divider"></div>
-
-    <div class="odds-pill">
-      <span class="odds-pill-label">DNB 1</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_dnb_odds.home) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.dnb_probabilities.home * 100) }}%</span>
-    </div>
-    <div class="odds-pill">
-      <span class="odds-pill-label">DNB 2</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_dnb_odds.away) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.dnb_probabilities.away * 100) }}%</span>
-    </div>
-
-    <div class="odds-pill-divider"></div>
-
-    <div class="odds-pill">
-      <span class="odds-pill-label">O 2.5</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_total_goals_odds.over) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.total_goals_probabilities.over * 100) }}%</span>
-    </div>
-    <div class="odds-pill">
-      <span class="odds-pill-label">U 2.5</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_total_goals_odds.under) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.total_goals_probabilities.under * 100) }}%</span>
-    </div>
-
-    <div class="odds-pill-divider"></div>
-
-    <div class="odds-pill">
-      <span class="odds-pill-label">BTTS Y</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_btts_odds.yes) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.btts_probabilities.yes * 100) }}%</span>
-    </div>
-    <div class="odds-pill">
-      <span class="odds-pill-label">BTTS N</span>
-      <span class="odds-pill-value">{{ "%.2f"|format(d.market_btts_odds.no) }}</span>
-      <span class="odds-pill-prob">{{ "%.0f"|format(d.btts_probabilities.no * 100) }}%</span>
-    </div>
-  </div>
-
-  {% if tgc %}
-  <div class="match-card-goal-profiles">
-    <div class="match-card-goal-profile">
-      <strong>{{ d.home_team.team }}</strong>
-      {{ "%.2f"|format(tgc.home_team_home_scored) }} scored &middot; {{ "%.2f"|format(tgc.home_team_home_conceded) }} conceded
-      <small>({{ tgc.home_team_home_sample }} matches)</small>
-    </div>
-    <div class="match-card-goal-profile">
-      <strong>{{ d.away_team.team }}</strong>
-      {{ "%.2f"|format(tgc.away_team_away_scored) }} scored &middot; {{ "%.2f"|format(tgc.away_team_away_conceded) }} conceded
-      <small>({{ tgc.away_team_away_sample }} matches)</small>
-    </div>
-  </div>
-  {% endif %}
-
-  {% if home_form or away_form %}
-  <div class="form-guide">
-    {% for form, team_name in [(home_form, d.home_team.team), (away_form, d.away_team.team)] %}
-    <div class="form-guide-team">
-      <strong>{{ team_name }}</strong>
-      {% if form %}
-      <div class="form-strip">
-        {% for m in form.matches | reverse %}
-        <span class="form-badge form-badge-{{ m.result | lower }}" title="{{ m.date }} vs {{ m.opponent }} ({{ m.venue }}) {{ m.goals_for }}-{{ m.goals_against }}">{{ m.result }}</span>
-        {% endfor %}
-      </div>
-      <small>{{ form.wins }}W-{{ form.draws }}D-{{ form.losses }}L over last {{ form.sample_size }} &middot; {{ "%.2f"|format(form.avg_goals_for) }} scored / {{ "%.2f"|format(form.avg_goals_against) }} conceded</small>
-      {% else %}
-      <small>No recent completed matches on record.</small>
-      {% endif %}
-    </div>
-    {% endfor %}
-  </div>
-  {% endif %}
-
-  <div class="head-to-head">
-    <div class="head-to-head-header">
-      <h3>Head-to-Head</h3>
-      {% if h2h %}
-      <span class="market-meta">
-        {{ h2h.wins }}W-{{ h2h.draws }}D-{{ h2h.losses }}L for {{ d.home_team.team }} over last {{ h2h.sample_size }} meeting{{ "s" if h2h.sample_size != 1 else "" }}
-        &middot; avg {{ "%.2f"|format(h2h.avg_goals_for) }}-{{ "%.2f"|format(h2h.avg_goals_against) }} goals
+    <div class="matchup-centre">
+      <span class="gap-chip">Gap {{ "%+.0f"|format(d.rating_gap) }}</span>
+      <span class="matchup-xg">xG {{ "%.2f"|format(d.expected_goals.home) }} &ndash; {{ "%.2f"|format(d.expected_goals.away) }}</span>
+      <span class="matchup-model">
+        {% if hc %}History-calibrated &middot; {{ hc.sample_size }} matches{% else %}Rating-only model{% endif %}
+        {% if show_margin %}&middot; {{ "%.1f"|format(d.margin_percent) }}% margin{% endif %}
       </span>
-      {% endif %}
     </div>
-    {% if h2h %}
-    <div class="table-wrap" style="max-height:260px;">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th class="col-match">Match</th>
-            <th class="col-score">Score</th>
-            <th class="col-odds col-group-1" title="Home win odds at time of match">Home</th>
-            <th class="col-odds col-group-x" title="Draw odds at time of match">Draw</th>
-            <th class="col-odds col-group-2" title="Away win odds at time of match">Away</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for m in h2h.matches %}
-          <tr>
-            <td class="col-date">{{ m.date }}</td>
-            <td class="col-match">{{ m.home_team }} vs {{ m.away_team }}</td>
-            <td class="col-score">{{ m.result or "-" }}</td>
-            <td class="col-odds col-group-1">{{ "%.2f"|format(m.home_odds) if m.home_odds is not none else "-" }}</td>
-            <td class="col-odds col-group-x">{{ "%.2f"|format(m.draw_odds) if m.draw_odds is not none else "-" }}</td>
-            <td class="col-odds col-group-2">{{ "%.2f"|format(m.away_odds) if m.away_odds is not none else "-" }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div class="matchup-side is-away">
+      <span class="matchup-side-label">Away &middot; rank {{ d.away_team.rank }}</span>
+      <span class="matchup-side-team">{{ away_name }}</span>
+      <span class="matchup-side-rating">{{ "%.2f"|format(d.away_team.rating) }}</span>
+    </div>
+  </header>
 
+  <!-- 1X2 probability bar -->
+  <div class="result-bar" role="img" aria-label="Win probabilities: {{ home_name }} {{ '%.0f'|format(p.home * 100) }}%, draw {{ '%.0f'|format(p.draw * 100) }}%, {{ away_name }} {{ '%.0f'|format(p.away * 100) }}%">
+    <div class="result-bar-track">
+      <span class="result-bar-seg is-home" style="width: {{ '%.2f'|format(p.home * 100) }}%"></span>
+      <span class="result-bar-seg is-draw" style="width: {{ '%.2f'|format(p.draw * 100) }}%"></span>
+      <span class="result-bar-seg is-away" style="width: {{ '%.2f'|format(p.away * 100) }}%"></span>
     </div>
-    <div class="market-meta" style="margin-top:8px;">
-      Current market: 1 {{ "%.2f"|format(d.market_odds.home) }} &middot; X {{ "%.2f"|format(d.market_odds.draw) }} &middot; 2 {{ "%.2f"|format(d.market_odds.away) }}
+    <div class="result-bar-labels">
+      <span class="is-home"><b>1</b> {{ "%.2f"|format(d.market_odds.home) }} <small>{{ "%.0f"|format(p.home * 100) }}%</small></span>
+      <span class="is-draw"><b>X</b> {{ "%.2f"|format(d.market_odds.draw) }} <small>{{ "%.0f"|format(p.draw * 100) }}%</small></span>
+      <span class="is-away"><b>2</b> {{ "%.2f"|format(d.market_odds.away) }} <small>{{ "%.0f"|format(p.away * 100) }}%</small></span>
     </div>
-    {% else %}
-    <div class="market-meta">No previous meetings found in the stored history for these two teams.</div>
-    {% endif %}
+  </div>
+
+  <!-- Every market, one table -->
+  <div class="table-wrap odds-table-wrap">
+    <table class="odds-table">
+      <caption class="visually-hidden">Probability, fair odds{% if show_margin %} and odds with margin{% endif %} for every market.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Market</th>
+          <th scope="col">Selection</th>
+          <th scope="col">Probability</th>
+          <th scope="col" class="col-num">Fair odds</th>
+          {% if show_margin %}<th scope="col" class="col-num">With {{ "%.1f"|format(d.margin_percent) }}%</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody class="odds-group">
+        <tr class="odds-group-heading"><th colspan="{{ 4 if show_margin else 3 }}" scope="rowgroup">Match result</th></tr>
+        {{ odds_row("1 · " ~ home_name, p.home, d.odds.home, d.market_odds.home, "home", group="Match result", rows=3, note="1X2") }}
+        {{ odds_row("X · Draw", p.draw, d.odds.draw, d.market_odds.draw, "draw") }}
+        {{ odds_row("2 · " ~ away_name, p.away, d.odds.away, d.market_odds.away, "away") }}
+      </tbody>
+      <tbody class="odds-group">
+        <tr class="odds-group-heading"><th colspan="{{ 4 if show_margin else 3 }}" scope="rowgroup">Double chance</th></tr>
+        {{ odds_row("1X · " ~ home_name ~ " or draw", d.dc_probabilities["1X"], d.dc_odds["1X"], d.market_dc_odds["1X"], "home", group="Double chance", rows=3) }}
+        {{ odds_row("X2 · Draw or " ~ away_name, d.dc_probabilities["X2"], d.dc_odds["X2"], d.market_dc_odds["X2"], "away") }}
+        {{ odds_row("12 · No draw", d.dc_probabilities["12"], d.dc_odds["12"], d.market_dc_odds["12"], "draw") }}
+      </tbody>
+      <tbody class="odds-group">
+        <tr class="odds-group-heading"><th colspan="{{ 4 if show_margin else 3 }}" scope="rowgroup">Draw no bet</th></tr>
+        {{ odds_row(home_name, d.dnb_probabilities.home, d.dnb_odds.home, d.market_dnb_odds.home, "home", group="Draw no bet", rows=2) }}
+        {{ odds_row(away_name, d.dnb_probabilities.away, d.dnb_odds.away, d.market_dnb_odds.away, "away") }}
+      </tbody>
+      <tbody class="odds-group">
+        <tr class="odds-group-heading"><th colspan="{{ 4 if show_margin else 3 }}" scope="rowgroup">Total goals</th></tr>
+        {{ odds_row("Over 2.5", d.total_goals_probabilities.over, d.total_goals_odds.over, d.market_total_goals_odds.over, "draw", group="Total goals", rows=2, note="Line 2.5") }}
+        {{ odds_row("Under 2.5", d.total_goals_probabilities.under, d.total_goals_odds.under, d.market_total_goals_odds.under, "draw") }}
+      </tbody>
+      <tbody class="odds-group">
+        <tr class="odds-group-heading"><th colspan="{{ 4 if show_margin else 3 }}" scope="rowgroup">Both teams to score</th></tr>
+        {{ odds_row("Yes", d.btts_probabilities.yes, d.btts_odds.yes, d.market_btts_odds.yes, "draw", group="Both teams to score", rows=2) }}
+        {{ odds_row("No", d.btts_probabilities.no, d.btts_odds.no, d.market_btts_odds.no, "draw") }}
+      </tbody>
+      <tbody class="odds-group">
+        <tr class="odds-group-heading"><th colspan="{{ 4 if show_margin else 3 }}" scope="rowgroup">Asian handicap</th></tr>
+        {{ odds_row(home_name ~ " −0.5", d.ah_05_probabilities.home, d.ah_05_odds.home, d.market_ah_05_odds.home, "home", group="Asian handicap", rows=6, note="Push excluded on whole lines") }}
+        {{ odds_row(away_name ~ " +0.5", d.ah_05_probabilities.away, d.ah_05_odds.away, d.market_ah_05_odds.away, "away") }}
+        {{ odds_row(home_name ~ " −1", d.ah_10_probabilities.home, d.ah_10_odds.home, d.market_ah_10_odds.home, "home") }}
+        {{ odds_row(away_name ~ " +1", d.ah_10_probabilities.away, d.ah_10_odds.away, d.market_ah_10_odds.away, "away") }}
+        {{ odds_row(home_name ~ " −1.5", d.ah_15_probabilities.home, d.ah_15_odds.home, d.market_ah_15_odds.home, "home") }}
+        {{ odds_row(away_name ~ " +1.5", d.ah_15_probabilities.away, d.ah_15_odds.away, d.market_ah_15_odds.away, "away") }}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Head-to-head and form -->
+  <div class="insight-grid">
+    <section class="insight-card head-to-head">
+      <div class="head-to-head-header">
+        <h3>Head-to-head</h3>
+        {% if h2h %}
+        <span class="market-meta">
+          {{ h2h.wins }}W-{{ h2h.draws }}D-{{ h2h.losses }}L for {{ home_name }} over last {{ h2h.sample_size }} meeting{{ "s" if h2h.sample_size != 1 else "" }}
+          &middot; avg {{ "%.2f"|format(h2h.avg_goals_for) }}-{{ "%.2f"|format(h2h.avg_goals_against) }}
+        </span>
+        {% endif %}
+      </div>
+      {% if h2h %}
+      <div class="table-wrap" style="max-height:260px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th class="col-match">Match</th>
+              <th class="col-score">Score</th>
+              <th class="col-odds col-group-1" title="Home win odds at time of match">1</th>
+              <th class="col-odds col-group-x" title="Draw odds at time of match">X</th>
+              <th class="col-odds col-group-2" title="Away win odds at time of match">2</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in h2h.matches %}
+            <tr>
+              <td class="col-date">{{ m.date }}</td>
+              <td class="col-match">{{ m.home_team }} vs {{ m.away_team }}</td>
+              <td class="col-score">{{ m.result or "-" }}</td>
+              <td class="col-odds col-group-1">{{ "%.2f"|format(m.home_odds) if m.home_odds is not none else "-" }}</td>
+              <td class="col-odds col-group-x">{{ "%.2f"|format(m.draw_odds) if m.draw_odds is not none else "-" }}</td>
+              <td class="col-odds col-group-2">{{ "%.2f"|format(m.away_odds) if m.away_odds is not none else "-" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="market-meta">No previous meetings found in the stored history for these two teams.</p>
+      {% endif %}
+    </section>
+
+    <section class="insight-card form-guide">
+      <h3>Recent form</h3>
+      {% for form, team_name, goals in [(home_form, home_name, (tgc.home_team_home_scored, tgc.home_team_home_conceded, tgc.home_team_home_sample, "home") if tgc else None), (away_form, away_name, (tgc.away_team_away_scored, tgc.away_team_away_conceded, tgc.away_team_away_sample, "away") if tgc else None)] %}
+      <div class="form-guide-team">
+        <strong>{{ team_name }}</strong>
+        {% if form %}
+        <div class="form-strip">
+          {% for m in form.matches | reverse %}
+          <span class="form-badge form-badge-{{ m.result | lower }}" title="{{ m.date }} vs {{ m.opponent }} ({{ m.venue }}) {{ m.goals_for }}-{{ m.goals_against }}">{{ m.result }}</span>
+          {% endfor %}
+        </div>
+        <small>{{ form.wins }}W-{{ form.draws }}D-{{ form.losses }}L over last {{ form.sample_size }} &middot; {{ "%.2f"|format(form.avg_goals_for) }} scored / {{ "%.2f"|format(form.avg_goals_against) }} conceded</small>
+        {% else %}
+        <small>No recent completed matches on record.</small>
+        {% endif %}
+        {% if goals %}
+        <small>At {{ goals[3] }}: {{ "%.2f"|format(goals[0]) }} scored &middot; {{ "%.2f"|format(goals[1]) }} conceded ({{ goals[2] }} matches)</small>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </section>
   </div>
 </div>

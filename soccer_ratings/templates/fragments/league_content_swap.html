@@ -1,0 +1,7 @@
+{# HTMX response for a league change: the main content goes to the request's
+   target (#league-content); the sidebar controls replace #league-sidebar
+   out-of-band so the team pickers always match the selected league. #}
+{% include "fragments/league_content.html" %}
+<div id="league-sidebar" hx-swap-oob="innerHTML">
+  {% include "fragments/league_sidebar.html" %}
+</div>
